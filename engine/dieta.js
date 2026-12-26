@@ -2,6 +2,7 @@
 // Variáveis: gramas de cada alimento por dia. Limites: mínimo e máximo de cada alimento e de cada nutriente.
 
 import { contaFV, ULTRA } from './classes.js';
+import { lerLP } from './lp.js';
 
 // rótulo, unidade, casas decimais, grupo. kJ e os componentes sem exigência aparecem só como informação.
 export const NUTR = {
@@ -59,23 +60,33 @@ const texto = (itens, L, folga) => [
   ...L.map((l, i) => ` r${i}: ${soma(l.a)}${folga ? ` ${l.s > 0 ? '+' : '-'} f${i}` : ''} ${l.s > 0 ? '>=' : '<='} ${l.b}`),
   'Bounds', ...itens.map((it, i) => ` ${it.min} <= x${i} <= ${it.max}`), 'End'].join('\n');
 
+// O HiGHS, sem refazer contas: a mais barata, a mais saudável e a do orçamento passam pelos mesmos problemas, e trocar de opção também.
+// O texto traz o problema inteiro, então o mesmo texto tem a mesma resposta. Ficam guardadas as últimas; quem recebe não altera.
+const feitas = new Map(); let dono = null;
+export function solucao(highs, t) {
+  if (dono !== highs) { feitas.clear(); dono = highs; }
+  let r = feitas.get(t); if (r) feitas.delete(t); else r = highs.solve(lerLP(t) ?? t, { output_flag: false });
+  feitas.set(t, r); if (feitas.size > 60) feitas.delete(feitas.keys().next().value);
+  return r;
+}
+
 // itens: [{f, preco (R$/kg), min, max (g/dia)}]; lim: {nutriente: [mín, máx]}
 export function resolver(highs, itens, lim) {
   if (!itens.length) return { ok: false, x: [], custo: 0, faltas: [], T: totais([], []) };
   const L = linhas(itens, lim), xs = (r) => itens.map((_, i) => Math.max(0, r.Columns['x' + i]?.Primal ?? 0));
   const custoDe = (x) => x.reduce((s, v, i) => s + (v * itens[i].preco) / 1000, 0);
-  let r = highs.solve(texto(itens, L), { output_flag: false });
+  let r = solucao(highs, texto(itens, L));
   if (r.Status === 'Optimal') {
-    const x = xs(r), row = Object.values(r.Rows).reduce((o, q) => ((o[q.Name] = q.Dual ?? 0), o), {});
+    const x = xs(r), T = totais(itens, x), row = Object.values(r.Rows).reduce((o, q) => ((o[q.Name] = q.Dual ?? 0), o), {});
     return {
-      ok: true, x, custo: custoDe(x), T: totais(itens, x), faltas: [],
+      ok: true, x, custo: custoDe(x), T, faltas: [],
       // preço (R$/kg) a partir do qual um alimento fora da dieta entraria
       entra: itens.map((it, i) => (x[i] < 1e-6 && it.max > 0 ? it.preco - 1000 * (r.Columns['x' + i]?.Dual ?? 0) : null)),
       // R$ por dia que 1% de cada limite custa
-      pesa: L.map((l, i) => ({ c: l.c, s: l.s, v: Math.abs(row['r' + i] ?? 0) * (PCT[l.c] ? (lim[l.c][l.s > 0 ? 0 : 1] / 100) * totais(itens, x).kcal * .01 : l.b * .01) })).filter((q) => q.v > 1e-6).sort((a, b) => b.v - a.v),
+      pesa: L.map((l, i) => ({ c: l.c, s: l.s, v: Math.abs(row['r' + i] ?? 0) * (PCT[l.c] ? (lim[l.c][l.s > 0 ? 0 : 1] / 100) * T.kcal * .01 : l.b * .01) })).filter((q) => q.v > 1e-6).sort((a, b) => b.v - a.v),
     };
   }
-  r = highs.solve(texto(itens, L, true), { output_flag: false });
+  r = solucao(highs, texto(itens, L, true));
   if (r.Status !== 'Optimal') return { ok: false, x: [], custo: 0, faltas: [], T: totais([], []) };
   const x = xs(r), T = totais(itens, x), faltas = [];
   L.forEach((l) => { const v = lim[l.c][l.s > 0 ? 0 : 1], d = l.s * (v - T[l.c]); if (d > 1e-6 * (v || 1)) faltas.push({ c: l.c, s: l.s, v, tem: T[l.c] }); });

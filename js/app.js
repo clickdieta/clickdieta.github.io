@@ -83,7 +83,7 @@ $('#pessoa').addEventListener('input', (e) => {
     if (ruim) return;
     st.p[k] = v;
   }
-  desenharNutrientes(); calcular();
+  desenharNutrientes(); calcular(e.target.tagName === 'SELECT' ? 0 : 90);
 });
 $('#pessoa').addEventListener('change', (e) => { if (e.target.dataset.k === 'idade' && st.p.sexo === 'f' && e.target.getAttribute('aria-invalid') !== 'true') desenharPessoa(); }); // mostra ou esconde a gestação
 
@@ -99,7 +99,7 @@ function desenharAlimentos() {
 $('#t-ali').addEventListener('input', (e) => {
   const { n, k } = e.target.dataset; if (!k) return;
   const v = ler(e.target.value); st.itens.find((x) => x.n === +n)[k] = Number.isNaN(v) ? null : v;
-  e.target.classList.toggle('ruim', Number.isNaN(v)); calcular();
+  e.target.classList.toggle('ruim', Number.isNaN(v)); calcular(90);
 });
 $('#t-ali').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tira]'); if (!b) return;
@@ -128,13 +128,13 @@ $('#t-nut').addEventListener('input', (e) => {
   const { c, m } = e.target.dataset; if (!c) return;
   const v = ler(e.target.value); e.target.classList.toggle('ruim', Number.isNaN(v)); if (Number.isNaN(v)) return;
   st.ed[c] ??= [...(referencia()[c] ?? [null, null])]; st.ed[c][m] = v; $(`tr[data-c="${c}"]`).querySelectorAll('input').forEach((x) => x.classList.add('ed'));
-  $('#restaurar').hidden = false; calcular();
+  $('#restaurar').hidden = false; calcular(90);
 });
 $('#restaurar').onclick = () => { st.ed = {}; desenharNutrientes(); calcular(); $('#h-nut').scrollIntoView({ block: 'nearest' }); };
 
 // ---------- cálculo ----------
 let espera;
-function calcular() { guardar(); clearTimeout(espera); espera = setTimeout(rodar, 90); }
+function calcular(e = 0) { guardar(); clearTimeout(espera); espera = setTimeout(rodar, e); } // e: quem está digitando espera um pouco; um clique, não
 async function ligar() { highs = await loadHighs({ locateFile: () => new URL('../vendor/highs.wasm', import.meta.url).href }); }
 const max = (it) => it.max ?? 1000; // sem máximo informado: 1.000 g, como na planilha
 const IDADE89 = [2, 5, 8]; // as categorias de criança da RDA de 1989; as demais já estão na faixa da OMS para maiores de 10 anos
@@ -240,7 +240,7 @@ $('#objetivo').addEventListener('change', (e) => { if (e.target.name !== 'modo')
 $('#teto').addEventListener('input', (e) => {
   const v = ler(e.target.value), ruim = !(v >= .01 && v <= 1e5); // vazio ou inválido: mantém o último valor
   e.target.setAttribute('aria-invalid', ruim); $('#e-teto').textContent = ruim ? 'Informe o valor máximo por dia, em reais.' : ''; if (ruim) return;
-  st.teto = v; st.modo = 'teto'; calcular();
+  st.teto = v; st.modo = 'teto'; calcular(90);
 });
 $('#teto').addEventListener('blur', () => { if (ultimo) mostrarObjetivo(); });
 $('#resposta').addEventListener('click', (e) => { const b = e.target.closest('[data-teto]'); if (b) { st.teto = +b.dataset.teto; calcular(); $('#resposta').focus(); } });

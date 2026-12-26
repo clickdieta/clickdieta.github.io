@@ -1,7 +1,7 @@
 // Qualidade da dieta: Índice de Qualidade da Dieta Revisado (IQD-R), de 0 a 100 pontos.
 // Previdelli AN, Andrade SC, Pires MM, Ferreira SRG, Fisberg RM, Marchioni DM. Rev Saúde Pública 2011;45(4):794-8, Tabela.
 // Porções em kcal: Guia Alimentar para a População Brasileira, 2006 (cereais 150, verduras 15, frutas 70, leite 120, carnes 190, óleos 73).
-import { linhas, num, totais, resolver, porGrama } from './dieta.js';
+import { linhas, num, totais, resolver, porGrama, solucao } from './dieta.js';
 import { partes } from './classes.js';
 
 // chave: [nome, pontos, kcal do grupo por 1.000 kcal que dão a nota máxima]
@@ -64,12 +64,12 @@ function modelo(itens, P, L, sobra, { alvo, teto }) {
 const TOL = .01; // ponto: notas mais próximas que isso são empate, e vale a dieta mais barata
 // maior nota possível e, a até `folga` ponto dela, o menor custo
 function melhor(highs, itens, P, lim, { teto = null, folga = TOL } = {}) {
-  const L = linhas(itens, lim), so = { output_flag: false }; let sai = null;
-  const casos = [false, true].map((sobra) => { const r = highs.solve(modelo(itens, P, L, sobra, { teto }), so); return { sobra, v: r.Status === 'Optimal' ? r.ObjectiveValue : -Infinity }; });
+  const L = linhas(itens, lim); let sai = null;
+  const casos = [false, true].map((sobra) => { const r = solucao(highs, modelo(itens, P, L, sobra, { teto })); return { sobra, v: r.Status === 'Optimal' ? r.ObjectiveValue : -Infinity }; });
   const alvo = Math.max(...casos.map((c) => c.v)) - folga;
   for (const c of casos) {
     if (c.v < alvo) continue;
-    const r = highs.solve(modelo(itens, P, L, c.sobra, { alvo, teto }), so); if (r.Status !== 'Optimal') continue;
+    const r = solucao(highs, modelo(itens, P, L, c.sobra, { alvo, teto })); if (r.Status !== 'Optimal') continue;
     const x = itens.map((_, i) => Math.max(0, r.Columns['x' + i]?.Primal ?? 0)), custo = x.reduce((q, v, i) => q + (v * itens[i].preco) / 1000, 0);
     if (!sai || custo < sai.custo) sai = { x, custo };
   }
