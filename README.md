@@ -1,0 +1,17 @@
+# ClickDieta
+
+Versão para a internet da planilha ClickDieta (Programa Prático para Formulação de Dietas), do Prof. Manoel Garcia Neto. Determina a dieta de menor custo que atende às exigências de energia e nutrientes de uma pessoa, com os alimentos da Tabela Brasileira de Composição de Alimentos (TACO, 4ª ed., 2011).
+
+Site: https://clickdieta.github.io/
+
+HTML, CSS e JavaScript, sem etapa de compilação. A programação linear é resolvida no navegador pelo HiGHS (pasta `vendor`, com a licença). Os dados digitados não são enviados.
+
+Para abrir no computador:
+
+    python3 -m http.server 8797 --bind 127.0.0.1
+
+Depois, acesse http://127.0.0.1:8797/.
+
+Para gerar de novo os dados dos alimentos, a partir da planilha oficial da TACO (NEPA, Unicamp):
+
+    python3 -I tools/dados.py Taco-4a-Edicao.xlsx

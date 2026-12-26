@@ -1,0 +1,16 @@
+# ClickDieta
+
+> Programa gratuito, em português, que determina a dieta humana de menor custo que atende às exigências de energia e nutrientes de uma pessoa. Versão para a internet da planilha ClickDieta (Programa Prático para Formulação de Dietas), do Prof. Manoel Garcia Neto (Unesp, Araçatuba, Brasil). Para estudantes e nutricionistas.
+
+- Alimentos: 597 itens da Tabela Brasileira de Composição de Alimentos (TACO), 4ª edição, NEPA/Unicamp, 2011. Dois leites têm a composição básica completada com dados do USDA.
+- Exigências: Dietary Reference Intakes (DRI) por idade, sexo, peso, altura, atividade física, gestação e amamentação, a partir de 1 ano de idade; ou as RDA de 1989, da planilha original.
+- Método: programação linear (custo mínimo, com limites por alimento e por nutriente).
+- Resultado: quantidade de cada alimento, custo por dia, nutrientes em relação às exigências, limites que encarecem a dieta e ficha para várias pessoas e dias.
+- Os preços iniciais são exemplos. A pessoa informa os seus.
+- Os cálculos são feitos no navegador. Os dados não são enviados.
+- Ferramenta de ensino e apoio técnico. Não substitui a avaliação de um nutricionista.
+
+## Páginas
+
+- [ClickDieta](https://clickdieta.github.io/)
+- [Acessibilidade](https://clickdieta.github.io/acessibilidade.html)
