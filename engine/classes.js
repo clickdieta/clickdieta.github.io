@@ -23,30 +23,41 @@ const ALCOOLICA = S('472 474');
 // congelados para aquecer, laticínios adoçados ou com emulsificante, guloseimas, refrigerantes e gorduras hidrogenadas ou interesterificadas.
 export const ULTRA = S('8-18 23-26 30 36 39 46 48-52 54 90 99 159 167 263-266 323-325 389-390 415-424 438-439 443 446 450-452 455 460 465-466 468 470 479-483 491 495-498 502 504-505 512 515 518-519 522 524');
 
-// Açúcar de adição: a TACO não informa. Parte do carboidrato que é açúcar, no alimento equivalente do USDA
-// (FoodData Central, SR Legacy, 2018; número do alimento ao lado). Nestes produtos, quase todo o açúcar é adicionado.
+// Açúcar de adição: a TACO não informa. Parte do carboidrato que é açúcar adicionado, nesta ordem de preferência:
+// 1. rótulos brasileiros (açúcares adicionados ÷ carboidratos, por 100 g), do Open Food Facts em 25/12/2026: mediana de um valor por marca,
+//    com três marcas ou mais, ou com duas que concordam. Ficaram de fora os cadastros com valor convertido da porção e as versões sem açúcar;
+// 2. alimento equivalente do USDA (FoodData Central, SR Legacy, 2018; número ao lado), em que quase todo o açúcar é adicionado.
+// Conferido também com a coluna "açúcar de adição" das tabelas do IBGE (POF 2008-2009, publicadas em 2011).
 const FRACAO = {
-  8: .3, // Marie biscuit, 171867
-  9: .57, 10: .55, // recheados: 172718 e 172737
-  11: .61, 12: .61, // wafers: 172736
-  13: .15, // cream crackers: 167530 e 167531
+  // rótulos (marcas)
+  8: .28, // maisena e maria (11)
+  9: .5, 10: .5, // recheados (9)
+  11: .6, 12: .6, // wafers (8)
+  13: .07, // cream crackers (3)
+  15: .51, 16: .51, 17: .51, 18: .51, // bolos prontos (6)
+  23: .25, 24: .17, // Mucilon e Neston: o próprio produto
+  52: .1, 54: .16, // pão de forma integral (23), sovado e bisnaguinha (12)
+  167: .74, // açaí adoçado (7)
+  176: .52, // bananinha (3)
+  446: .64, 450: .64, 451: .64, 452: .64, // iogurtes e bebidas lácteas com fruta (10)
+  453: .82, 501: .72, // leite condensado (8) e doce de leite (25)
+  460: .78, 466: .57, // leite fermentado (6) e petit suisse (2)
+  491: .91, 512: .55, 515: .86, // achocolatado (8), cappuccino (2) e gelatina em pó (2)
+  495: .77, 496: .73, 498: .86, // chocolates ao leite (15), com castanhas (2) e meio amargo (5)
+  579: .84, 580: .81, // paçoca (9) e pé de moleque (6)
+  // USDA
   14: .53, // mistura para bolo: 174947
-  15: .62, 16: .62, 17: .62, 18: .62, // bolo pronto sem cobertura: 172704
-  23: .34, 24: .34, 36: .34, // cereal infantil misto, em pó: 170964
   25: .09, 26: .44, // flocos de milho, sem e com açúcar: 174648 e 172990
   30: .48, 46: .48, // pó para pudim, para cozinhar: 169603
+  36: .34, // cereal infantil misto, em pó: 170964
   20: .42, 29: .42, // arroz-doce, 168782 (63%), menos a lactose do leite
-  48: .17, 49: .11, 50: .11, 51: .11, 52: .1, 54: .11, // pães industrializados: 172678, 174924 e 172688
-  495: .87, 496: .82, 498: .85, // chocolates: 167587, 168754 e 167976
-  491: .91, 512: .78, 515: .95, // achocolatado, mistura de cacau e gelatina em pó: 174159, 174122 e 168775
-  579: .89, 580: .72, // doces de amendoim: 169585 e 169586
-  453: .8, 501: .86, // leite condensado e doce de leite: todo o carboidrato, menos a lactose (estimada pela proteína do leite)
+  48: .17, 49: .11, 50: .11, 51: .11, // pães industrializados: 172678 e 174924
   506: .83, // marmelada: a mesma parte da goiabada
   // só açúcar, ou quase
   ...Object.fromEntries([470, 473, 479, 480, 481, 482, 483, 492, 493, 494, 499, 502, 503, 504, 505, 507, 508, 509, 510, 522].map((n) => [n, 1])),
 };
 // carboidrato a mais que o do mesmo alimento sem açúcar, na própria TACO
-const IGUAL = { 167: 168, 171: 172, 173: 172, 176: 182, 195: 194, 198: 200, 199: 200, 224: 225, 227: 225, 245: 244, 446: 448, 450: 448, 451: 448, 452: 448, 455: 458, 460: 448, 466: 448, 500: 65 };
+const IGUAL = { 171: 172, 173: 172, 195: 194, 198: 200, 199: 200, 224: 225, 227: 225, 245: 244, 455: 458, 500: 65 };
 
 export function grupo(f) {
   const n = f.n;
