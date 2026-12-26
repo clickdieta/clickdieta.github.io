@@ -1,6 +1,6 @@
 # ClickDieta
 
-Versão para a internet da planilha ClickDieta (Programa Prático para Formulação de Dietas), do Prof. Manoel Garcia Neto. Determina a dieta de menor custo que atende às exigências de energia e nutrientes de uma pessoa, com os alimentos da Tabela Brasileira de Composição de Alimentos (TACO, 4ª ed., 2011).
+Versão para a internet da planilha ClickDieta (Programa Prático para Formulação de Dietas), do Prof. Manoel Garcia Neto. Determina a dieta de menor custo, a mais saudável (Índice de Qualidade da Dieta Revisado, IQD-R) ou a mais saudável até um valor por dia, que atende às exigências de energia e nutrientes de uma pessoa, com os alimentos da Tabela Brasileira de Composição de Alimentos (TACO, 4ª ed., 2011).
 
 Site: https://clickdieta.github.io/
 

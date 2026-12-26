@@ -3,23 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ClickDieta: formulação de dietas de menor custo com a tabela TACO</title>
-<meta name="description" content="Formule a dieta de menor custo que atende às exigências nutricionais (DRI) por idade, sexo, peso e atividade, com os 597 alimentos da Tabela Brasileira de Composição de Alimentos (TACO).">
+<title>ClickDieta: dieta de menor custo ou mais saudável com a tabela TACO</title>
+<meta name="description" content="Formule a dieta mais barata, a mais saudável ou a mais saudável dentro de um orçamento, conforme as exigências nutricionais (DRI) por idade, sexo, peso e atividade, com os 597 alimentos da TACO.">
 <meta name="theme-color" content="#f47b20">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <link rel="canonical" href="https://clickdieta.github.io/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ClickDieta">
 <meta property="og:locale" content="pt_BR">
-<meta property="og:title" content="ClickDieta: formulação de dietas de menor custo com a tabela TACO">
-<meta property="og:description" content="Formule a dieta de menor custo que atende às exigências nutricionais (DRI) por idade, sexo, peso e atividade, com os 597 alimentos da Tabela Brasileira de Composição de Alimentos (TACO).">
+<meta property="og:title" content="ClickDieta: dieta de menor custo ou mais saudável com a tabela TACO">
+<meta property="og:description" content="Formule a dieta mais barata, a mais saudável ou a mais saudável dentro de um orçamento, conforme as exigências nutricionais (DRI) por idade, sexo, peso e atividade, com os 597 alimentos da TACO.">
 <meta property="og:url" content="https://clickdieta.github.io/">
 <meta property="og:image" content="https://clickdieta.github.io/img/compartilhar.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="ClickDieta: prato dividido nos grupos de alimentos">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "WebSite", "name": "ClickDieta", "alternateName": ["Click Dieta", "Programa Prático para Formulação de Dietas"], "url": "https://clickdieta.github.io/", "inLanguage": "pt-BR"}, {"@context": "https://schema.org", "@type": "WebApplication", "name": "ClickDieta", "url": "https://clickdieta.github.io/", "description": "Formule a dieta de menor custo que atende às exigências nutricionais (DRI) por idade, sexo, peso e atividade, com os 597 alimentos da Tabela Brasileira de Composição de Alimentos (TACO).", "applicationCategory": "EducationalApplication", "operatingSystem": "Navegador", "inLanguage": "pt-BR", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "BRL"}, "author": {"@type": "Person", "name": "Manoel Garcia Neto", "affiliation": {"@type": "CollegeOrUniversity", "name": "Universidade Estadual Paulista (Unesp), Araçatuba"}}}]</script>
+<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "WebSite", "name": "ClickDieta", "alternateName": ["Click Dieta", "Programa Prático para Formulação de Dietas"], "url": "https://clickdieta.github.io/", "inLanguage": "pt-BR"}, {"@context": "https://schema.org", "@type": "WebApplication", "name": "ClickDieta", "url": "https://clickdieta.github.io/", "description": "Formule a dieta mais barata, a mais saudável ou a mais saudável dentro de um orçamento, conforme as exigências nutricionais (DRI) por idade, sexo, peso e atividade, com os 597 alimentos da TACO.", "applicationCategory": "EducationalApplication", "operatingSystem": "Navegador", "inLanguage": "pt-BR", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "BRL"}, "author": {"@type": "Person", "name": "Manoel Garcia Neto", "affiliation": {"@type": "CollegeOrUniversity", "name": "Universidade Estadual Paulista (Unesp), Araçatuba"}}}]</script>
 <link rel="icon" href="favicon.ico" sizes="48x48">
 <link rel="icon" href="favicon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -27,7 +27,7 @@
 <link rel="preload" href="fonts/asap.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="engine/alimentos.json" as="fetch" crossorigin>
 <link rel="stylesheet" href="css/app.css">
-<link rel="modulepreload" href="engine/dieta.js"><link rel="modulepreload" href="engine/exigencias.js"><link rel="modulepreload" href="engine/exemplos.js"><link rel="modulepreload" href="js/prato.js"><link rel="modulepreload" href="vendor/highs.mjs">
+<link rel="modulepreload" href="engine/dieta.js"><link rel="modulepreload" href="engine/classes.js"><link rel="modulepreload" href="engine/iqd.js"><link rel="modulepreload" href="engine/exigencias.js"><link rel="modulepreload" href="engine/exemplos.js"><link rel="modulepreload" href="js/prato.js"><link rel="modulepreload" href="vendor/highs.mjs">
 <script type="module" src="js/app.js"></script>
 </head>
 <body>
@@ -39,6 +39,12 @@
 </header>
 <main>
   <div class="topo">
+    <fieldset class="objetivo" id="objetivo"><legend>Objetivo da dieta</legend>
+      <div class="op"><label><input type="radio" name="modo" value="barata" checked><span><strong>Menor custo</strong><small data-modo="barata"></small></span></label></div>
+      <div class="op"><label><input type="radio" name="modo" value="saude"><span><strong>Mais saudável</strong><small data-modo="saude"></small></span></label></div>
+      <div class="op"><label><input type="radio" name="modo" value="teto"><span><strong>Mais saudável até um valor</strong><small data-modo="teto"></small></span></label><label class="teto">Até R$ <input id="teto" inputmode="decimal" autocomplete="off" aria-label="Valor máximo por dia, em reais" aria-describedby="e-teto"> por dia</label></div>
+      <p class="erro" id="e-teto" role="alert"></p>
+    </fieldset>
     <section class="resposta" id="resposta" tabindex="-1" aria-live="polite"><h1>Dieta de menor custo com os alimentos da TACO</h1><p class="sob">Carregando os cálculos.</p></section>
     <figure class="prato"><svg id="prato" viewBox="0 0 400 400" role="img" aria-label="Participação de cada grupo de alimentos no peso da dieta"></svg><figcaption><ul id="legenda"></ul></figcaption></figure>
     <form class="pessoa" id="pessoa" novalidate></form>
@@ -46,7 +52,7 @@
   <div class="mesa">
     <section class="alimentos" aria-labelledby="h-ali">
       <div class="cab"><h2 id="h-ali">Alimentos</h2><button type="button" class="btn" id="add">Adicionar alimento</button></div>
-      <p class="nota">Informe o preço por kg do alimento como ele aparece na lista (cozido, cru, grelhado) e os limites em gramas por dia. Os preços iniciais são apenas exemplo.</p>
+      <p class="nota">Informe o preço por kg do alimento como ele aparece na lista (cozido, cru, grelhado) e os limites em gramas por dia. O custo é a quantidade na dieta vezes o preço informado. Os preços iniciais são apenas exemplo: troque pelos da sua região.</p>
       <table class="tab" id="t-ali"><thead><tr><th scope="col">Alimento</th><th scope="col">Preço<small>R$/kg</small></th><th scope="col">Mínimo<small>g/dia</small></th><th scope="col">Máximo<small>g/dia</small></th><th scope="col" class="n">Na dieta<small>g/dia</small></th><th scope="col" class="n">Custo<small>R$/dia</small></th><th><span class="sr">Retirar</span></th></tr></thead><tbody></tbody></table>
       <p class="listas"><button type="button" class="link" id="ex-planilha">Abrir o exemplo da planilha original</button><button type="button" class="link" id="ex-inicial">Voltar à lista inicial</button></p>
     </section>
@@ -55,6 +61,7 @@
       <p class="nota" id="n-nut"></p>
       <table class="tab" id="t-nut"><thead><tr><th scope="col">Nutriente</th><th scope="col">Mínimo</th><th scope="col">Máximo</th><th scope="col" class="n">Na dieta</th><th scope="col">Em relação ao mínimo</th></tr></thead></table>
     </section>
+    <section class="qualidade" aria-labelledby="h-qua"><h2 id="h-qua">Qualidade da dieta</h2><p class="nota">Índice de Qualidade da Dieta Revisado (IQD-R), de 0 a 100 pontos. Avalia a dieta de modo geral e não considera doenças.</p><div id="iqd"></div></section>
     <section class="custo" aria-labelledby="h-cus"><h2 id="h-cus">O que encarece a dieta</h2><p class="nota">Economia por dia se cada limite for afrouxado em 1%. Limites que não aparecem aqui não alteram o custo.</p><div id="pesa"></div></section>
     <section class="ficha" aria-labelledby="h-fic"><h2 id="h-fic">Ficha da dieta</h2><div class="campos dois" id="f-ficha"><label>Pessoas<input id="pessoas" inputmode="numeric" value="1" autocomplete="off"></label><label>Dias<input id="dias" inputmode="numeric" value="7" autocomplete="off"></label></div><table class="tab" id="t-fic"><caption></caption><thead><tr><th scope="col">Alimento</th><th scope="col" class="n">g por pessoa por dia</th><th scope="col" class="n">Total, kg</th><th scope="col" class="n">Custo, R$</th></tr></thead><tbody></tbody><tfoot></tfoot></table></section>
   </div>
@@ -65,11 +72,13 @@
 <footer class="pe">
   <div><h2>Sobre o programa</h2><p>ClickDieta, do Prof. Manoel Garcia Neto (Unesp, Araçatuba), versão 2.0 em Excel, de maio de 2014, desenvolvida a partir do WUFFDA, de Gene Pesti (University of Georgia).</p><p>Do mesmo autor: <a href="https://ppfr-racoes.github.io/">PPFR, formulação de ração</a>; <a href="https://ppo-otimizacao.github.io/">PPO, otimização</a>; <a href="https://ppm-modelagem.github.io/">PPM, modelagem</a>; <a href="https://ppfm-growth.github.io/">PPFM, forças do crescimento</a>.</p></div>
   <div><h2>Fontes</h2><p>Alimentos: NEPA, Unicamp. <a href="https://nepa.unicamp.br/publicacoes/tabela-taco-excel/">Tabela Brasileira de Composição de Alimentos, TACO</a>. 4ª ed. revisada e ampliada. Campinas, 2011.</p><p>Energia, proteína, lipídeos, carboidrato e umidade do leite integral e do leite desnatado UHT, que a TACO não informa: U.S. Department of Agriculture, <a href="https://fdc.nal.usda.gov/">FoodData Central</a>, SR Legacy, 2018.</p>
+  <p>Qualidade da dieta: Previdelli AN et al. <a href="https://www.scielo.br/j/rsp/a/Kc8cb4x6fjvJQLCfqm6yWbn/?lang=pt">Índice de Qualidade da Dieta Revisado para população brasileira</a>. Rev Saúde Pública, 2011. Porções: Ministério da Saúde. <a href="https://bvsms.saude.gov.br/bvs/publicacoes/guia_alimentar_populacao_brasileira_2008.pdf">Guia Alimentar para a População Brasileira</a>, 2006. Limites de frutas, verduras e gordura saturada: Organização Mundial da Saúde. <a href="https://www.who.int/news-room/fact-sheets/detail/healthy-diet">Healthy diet</a>, 2026.</p>
+  <p>A TACO não informa o açúcar de adição nem o grau de processamento. O açúcar foi estimado e os ultraprocessados foram identificados pelo nome do alimento, para este site.</p>
   <details><summary>Exigências nutricionais e fotos</summary><p lang="en">National Academies of Sciences, Engineering, and Medicine. Dietary Reference Intakes: elements and vitamins (1997 to 2011), sodium and potassium (2019), energy (2023). <span lang="pt-BR">Valores conferidos nas <a href="https://www.canada.ca/en/health-canada/services/food-nutrition/healthy-eating/dietary-reference-intakes/tables.html">tabelas da Health Canada</a>.</span></p><p lang="en">National Research Council. Recommended Dietary Allowances. 10th ed. 1989. <span lang="pt-BR">Exigências da planilha original.</span></p><p>Fotos: Unsplash.</p></details></div>
   <p class="por">Site por Victor Ulian · <a href="mailto:victorulian@gmail.com">victorulian@gmail.com</a> · <a href="acessibilidade.html">Acessibilidade</a></p>
 </footer>
 <dialog id="busca" aria-labelledby="h-bus"><div class="b-topo"><h2 id="h-bus">Adicionar alimento</h2><button type="button" class="btn vazado" id="b-fechar">Concluir</button></div>
-  <div class="campos b-campos"><label>Nome do alimento<input id="b-q" type="search" autocomplete="off" spellcheck="false"></label><label>Mostrar primeiro os mais ricos em<select id="b-ord"></select></label></div>
+  <div class="campos b-campos"><label>Nome do alimento<input id="b-q" type="search" autocomplete="off" spellcheck="false"></label><label>Mostrar por nutriente ou grupo<select id="b-ord"></select></label></div>
   <p class="nota" id="b-n" role="status"></p><ul id="b-lista"></ul></dialog>
 <div id="aviso" role="status"></div>
 <noscript><p class="noscript">O ClickDieta precisa de JavaScript para fazer os cálculos.</p></noscript>

@@ -1,11 +1,13 @@
 # ClickDieta
 
-> Programa gratuito, em português, que determina a dieta humana de menor custo que atende às exigências de energia e nutrientes de uma pessoa. Versão para a internet da planilha ClickDieta (Programa Prático para Formulação de Dietas), do Prof. Manoel Garcia Neto (Unesp, Araçatuba, Brasil). Para estudantes e nutricionistas.
+> Programa gratuito, em português, que determina a dieta humana de menor custo, a mais saudável ou a mais saudável até um valor por dia, sempre atendendo às exigências de energia e nutrientes de uma pessoa. Versão para a internet da planilha ClickDieta (Programa Prático para Formulação de Dietas), do Prof. Manoel Garcia Neto (Unesp, Araçatuba, Brasil). Para estudantes e nutricionistas.
 
 - Alimentos: 597 itens da Tabela Brasileira de Composição de Alimentos (TACO), 4ª edição, NEPA/Unicamp, 2011. Dois leites têm a composição básica completada com dados do USDA.
 - Exigências: Dietary Reference Intakes (DRI) por idade, sexo, peso, altura, atividade física, gestação e amamentação, a partir de 1 ano de idade; ou as RDA de 1989, da planilha original.
-- Método: programação linear (custo mínimo, com limites por alimento e por nutriente).
-- Resultado: quantidade de cada alimento, custo por dia, nutrientes em relação às exigências, limites que encarecem a dieta e ficha para várias pessoas e dias.
+- Objetivos: menor custo; mais saudável; mais saudável até um valor por dia. As opções saudáveis valem a partir de 2 anos de idade.
+- Qualidade da dieta: nota de 0 a 100 pelo Índice de Qualidade da Dieta Revisado (IQD-R, Previdelli et al., 2011), com os limites da OMS (2026) para frutas, verduras e gordura saturada, evitando ultraprocessados. A classificação dos alimentos e o açúcar de adição são estimativas feitas para o site.
+- Método: programação linear, com limites por alimento e por nutriente.
+- Resultado: quantidade de cada alimento, custo por dia, nota da dieta, nutrientes em relação às exigências, limites que encarecem a dieta e ficha para várias pessoas e dias.
 - Os preços iniciais são exemplos. A pessoa informa os seus.
 - Os cálculos são feitos no navegador. Os dados não são enviados.
 - Ferramenta de ensino e apoio técnico. Não substitui a avaliação de um nutricionista.
