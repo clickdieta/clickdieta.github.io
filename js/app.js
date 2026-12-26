@@ -228,6 +228,9 @@ $('#link').onclick = async () => {
 $('#imprimir').onclick = () => print();
 new IntersectionObserver(([e]) => { $('#agora').hidden = e.isIntersecting; }, { rootMargin: '-64px 0px 0px' }).observe($('#resposta'));
 
+// "Como usar": o passo a passo, carregado quando pedido
+$('#howto')?.addEventListener('click', () => import('./guide.js').then(g => g.open()));
+
 function tudo() { $('#pessoas').value = st.pessoas; $('#dias').value = st.dias; desenharPessoa(); desenharAlimentos(); desenharNutrientes(); calcular(); }
 montar($('#prato'));
 try {

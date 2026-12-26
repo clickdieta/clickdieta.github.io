@@ -35,7 +35,7 @@
 <header class="bar">
   <div class="brand"><strong>ClickDieta</strong><p>Programa Prático para Formulação de Dietas</p></div>
   <p class="agora" id="agora" hidden></p>
-  <div class="tools"><button type="button" class="btn claro" id="link">Copiar link</button><button type="button" class="btn claro" id="imprimir">Imprimir</button></div>
+  <div class="tools"><button type="button" class="howto" id="howto" aria-haspopup="dialog"><span class="howto-i" aria-hidden="true">?</span><span>Como usar</span></button><button type="button" class="btn claro" id="link" aria-label="Copiar link"><span>Copiar link</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.5 11.5a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1 1M11.5 8.5a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l1-1"/></svg></button><button type="button" class="btn claro" id="imprimir">Imprimir</button></div>
 </header>
 <main>
   <div class="topo">
@@ -58,11 +58,7 @@
     <section class="custo" aria-labelledby="h-cus"><h2 id="h-cus">O que encarece a dieta</h2><p class="nota">Economia por dia se cada limite for afrouxado em 1%. Limites que não aparecem aqui não alteram o custo.</p><div id="pesa"></div></section>
     <section class="ficha" aria-labelledby="h-fic"><h2 id="h-fic">Ficha da dieta</h2><div class="campos dois" id="f-ficha"><label>Pessoas<input id="pessoas" inputmode="numeric" value="1" autocomplete="off"></label><label>Dias<input id="dias" inputmode="numeric" value="7" autocomplete="off"></label></div><table class="tab" id="t-fic"><caption></caption><thead><tr><th scope="col">Alimento</th><th scope="col" class="n">g por pessoa por dia</th><th scope="col" class="n">Total, kg</th><th scope="col" class="n">Custo, R$</th></tr></thead><tbody></tbody><tfoot></tfoot></table></section>
   </div>
-  <section class="como"><h2>Como usar</h2><ol>
-    <li><b>Descreva a pessoa.</b> Idade, sexo, peso, altura e atividade física definem as exigências de energia e nutrientes.</li>
-    <li><b>Escolha os alimentos.</b> Informe preços e limites. O mínimo garante a presença do alimento; o máximo evita excessos.</li>
-    <li><b>Confira o resultado.</b> A cada alteração, o programa determina a combinação de menor custo que atende a todos os limites.</li>
-    <li><b>Ajuste, se necessário.</b> Quando os alimentos escolhidos não bastam, o programa indica o nutriente em falta e os alimentos ricos nele.</li></ol>
+  <section class="como"><h2>Antes de aplicar a dieta</h2>
     <p>O ClickDieta é uma ferramenta de cálculo para ensino e apoio técnico. Não substitui a avaliação de um nutricionista, em especial para gestantes, crianças e pessoas com doenças. Não atende menores de 1 ano, cuja alimentação depende do leite materno ou de fórmula.</p>
   </section>
 </main>
