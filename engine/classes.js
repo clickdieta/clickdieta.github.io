@@ -35,7 +35,7 @@ const FRACAO = {
   11: .6, 12: .6, // wafers (8)
   13: .07, // cream crackers (3)
   15: .51, 16: .51, 17: .51, 18: .51, // bolos prontos (6)
-  23: .25, 24: .17, // Mucilon e Neston: o próprio produto
+  23: .25, 24: .17, // uma marca só, a do próprio produto: Mucilon (de arroz) e Neston
   52: .1, 54: .16, // pão de forma integral (23), sovado e bisnaguinha (12)
   167: .74, // açaí adoçado (7)
   176: .52, // bananinha (3)
