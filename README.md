@@ -6,6 +6,10 @@ Site: https://clickdieta.github.io/
 
 HTML, CSS e JavaScript, sem etapa de compilação. A programação linear é resolvida no navegador pelo HiGHS (pasta `vendor`, com a licença). Os dados digitados não são enviados.
 
+O site está em português, inglês e espanhol (`js/idioma.js`; nomes dos alimentos em `engine/nomes-en.json` e `engine/nomes-es.json`).
+
+Os preços de mercado (`dados/mercado.json`) são lidos toda semana por `tools/mercado.py`, em uma tarefa do GitHub. As fontes e as estimativas estão descritas no próprio programa.
+
 Para abrir no computador:
 
     python3 -m http.server 8797 --bind 127.0.0.1
