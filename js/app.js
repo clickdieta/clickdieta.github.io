@@ -9,7 +9,8 @@ import { L as diz, LANGS, lang, loc, en, ler, campo, nome, rotulo, categoria, mi
 
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const h = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const fmt = (v, d = 0) => (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toLocaleString(loc(), { minimumFractionDigits: d, maximumFractionDigits: d });
+const formatos = {}; // criar um formato de número é lento, e as tabelas têm centenas de números: cada um fica guardado
+const fmt = (v, d = 0) => (formatos[loc() + d] ??= new Intl.NumberFormat(loc(), { minimumFractionDigits: d, maximumFractionDigits: d })).format(Math.abs(v) < 0.5 * 10 ** -d ? 0 : v);
 const lista = (a) => new Intl.ListFormat(loc()).format(a);
 const N = (c) => rotulo(c, NUTR[c][0]), Q = (c) => rotulo(GRUPO[c] ? c : 'q_' + c, (GRUPO[c] ?? MENOS[c])[0]), fatia = (i) => rotulo('p' + i, PRATO[i][0]); // nomes no idioma da página
 
@@ -141,7 +142,16 @@ $('#restaurar').onclick = () => { st.ed = {}; desenharNutrientes(); calcular(); 
 // ---------- cálculo ----------
 let espera;
 function calcular(e = 0) { guardar(); clearTimeout(espera); espera = setTimeout(rodar, e); } // e: quem está digitando espera um pouco; um clique, não
-async function ligar() { highs = await loadHighs({ locateFile: () => new URL('../vendor/highs.wasm', import.meta.url).href }); }
+// O motor inteiro tem 4 MB. O highs-lite.wasm, que o index.html já começou a baixar, é o mesmo arquivo só com as funções que estas dietas
+// usam, sem mudar nenhuma: a resposta é a mesma, até a última casa. Se uma conta precisar de outra função, ele para com erro, e rodar() a refaz com o inteiro.
+async function ligar(inteiro) {
+  if (!inteiro) try {
+    const m = await WebAssembly.compileStreaming(window.motor);
+    highs = await new Promise((ok, erro) => { loadHighs({ instantiateWasm: (i, pronto) => { WebAssembly.instantiate(m, i).then(pronto, erro); } }).then(ok, erro); });
+    return;
+  } catch (err) { console.warn(err); }
+  highs = await loadHighs({ locateFile: () => new URL('../vendor/highs.wasm', import.meta.url).href });
+}
 const max = (it) => it.max ?? 1000; // sem máximo informado: 1.000 g, como na planilha
 const IDADE89 = [2, 5, 8]; // as categorias de criança da RDA de 1989; as demais já estão na faixa da OMS para maiores de 10 anos
 const idade = () => (st.ref === '89' ? IDADE89[st.cat] ?? 30 : st.p.idade);
@@ -164,7 +174,7 @@ async function rodar() {
     return c;
   };
   let c;
-  try { c = contas(); } catch { try { await ligar(); c = contas(); } catch (err) { console.error(err); responder(diz('Não foi possível concluir o cálculo', 'The calculation could not be completed', 'No fue posible concluir el cálculo'), diz('Recarregue a página para tentar de novo. Seus dados estão guardados neste navegador.', 'Reload the page to try again. Your data are kept in this browser.', 'Recargue la página para intentarlo de nuevo. Sus datos están guardados en este navegador.')); return; } }
+  try { c = contas(); } catch { try { await ligar(true); c = contas(); } catch (err) { console.error(err); responder(diz('Não foi possível concluir o cálculo', 'The calculation could not be completed', 'No fue posible concluir el cálculo'), diz('Recarregue a página para tentar de novo. Seus dados estão guardados neste navegador.', 'Reload the page to try again. Your data are kept in this browser.', 'Recargue la página para intentarlo de nuevo. Sus datos están guardados en este navegador.')); return; } }
   const saude = m !== 'barata' && !!c[m]; // sem alimentos não há o que comparar
   ultimo = { r: c[saude ? m : 'barata'], usar: saude ? usarS : usar, L: saude ? LS : L, saude, c }; mostrar();
 }

@@ -29,6 +29,17 @@
 <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/asap.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="engine/alimentos.json" as="fetch" crossorigin>
+<script>
+// O motor de cálculo, o maior arquivo: começa a baixar já e fica guardado no aparelho para as próximas visitas. Se ele mudar, muda o ?v=.
+window.motor = (async function () {
+  var u = new URL('vendor/highs-lite.wasm?v=1', location.href).href, c, r;
+  try { c = await caches.open('clickdieta'); r = await c.match(u); if (r) return r; } catch (e) {}
+  r = await fetch(u);
+  if (c && r.ok) { var g = r.clone(); c.keys().then(function (k) { return Promise.all(k.map(function (q) { return c.delete(q); })); }).then(function () { return c.put(u, g); }).catch(function () {}); }
+  return r;
+})();
+window.motor.catch(function () {});
+</script>
 <link rel="stylesheet" href="css/app.css">
 <link rel="modulepreload" href="engine/dieta.js"><link rel="modulepreload" href="engine/classes.js"><link rel="modulepreload" href="engine/iqd.js"><link rel="modulepreload" href="engine/exigencias.js"><link rel="modulepreload" href="engine/exemplos.js"><link rel="modulepreload" href="js/prato.js"><link rel="modulepreload" href="js/idioma.js"><link rel="modulepreload" href="vendor/highs.mjs">
 <script type="module" src="js/app.js"></script>

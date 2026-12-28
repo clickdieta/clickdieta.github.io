@@ -8,6 +8,8 @@ HTML, CSS e JavaScript, sem etapa de compilação. A programação linear é res
 
 O site está em português, inglês e espanhol (`js/idioma.js`; nomes dos alimentos em `engine/nomes-en.json` e `engine/nomes-es.json`).
 
+O site baixa o `vendor/highs-lite.wasm`: o `vendor/highs.wasm` só com as funções que as dietas usam, sem mudar nenhuma, e por isso com as mesmas respostas. Se uma conta precisar de outra função, o site a refaz com o arquivo inteiro. Quem o gera é o `tools/highs-lite.mjs` do PPFR. Se ele mudar, mude o `?v=` no `index.html`.
+
 Os preços de mercado (`dados/mercado.json`) são lidos toda semana por `tools/mercado.py`, em uma tarefa do GitHub. As fontes e as estimativas estão descritas no próprio programa.
 
 Para abrir no computador:
