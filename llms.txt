@@ -7,6 +7,7 @@
 - Objetivos: menor custo; mais saudável; mais saudável até um valor por dia. As opções saudáveis valem a partir de 2 anos de idade.
 - Qualidade da dieta: nota de 0 a 100 pelo Índice de Qualidade da Dieta Revisado (IQD-R, Previdelli et al., 2011), com os limites da OMS (2026) para frutas, verduras e gordura saturada, evitando ultraprocessados. A classificação dos alimentos e o açúcar de adição são estimativas feitas para o site.
 - Método: programação linear, com limites por alimento e por nutriente.
+- Forma de cálculo: convencional (composição média), Z-score em cada alimento ou Z-score na dieta toda, com a probabilidade de atender à exigência escolhida pela pessoa (50 a 99%), e comparação das três. Desvios padrão do USDA (SR Legacy e Foundation Foods) e de estudos brasileiros; sem dado próprio do alimento, a mediana do grupo.
 - Resultado: quantidade de cada alimento, custo por dia, nota da dieta, nutrientes em relação às exigências, limites que encarecem a dieta e ficha para várias pessoas e dias.
 - Os preços iniciais são exemplos. A pessoa informa os seus ou usa preços de mercado, consultados toda semana: nos 27 estados do Brasil (DIEESE e Deral/SEAB-PR; parte dos produtos é estimativa), nos Estados Unidos, na China, na Europa e na Ásia, sempre em reais.
 - Os cálculos são feitos no navegador. Os dados não são enviados.

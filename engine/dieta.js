@@ -3,6 +3,7 @@
 
 import { contaFV, ULTRA } from './classes.js';
 import { lerLP } from './lp.js';
+import { reduzir, apertar, margens, retas, comMargem } from './zscore.js';
 
 // rótulo, unidade, casas decimais, grupo. kJ e os componentes sem exigência aparecem só como informação.
 export const NUTR = {
@@ -40,24 +41,25 @@ export function totais(itens, x) {
   return T;
 }
 
-// linhas do modelo: coef·x >= ou <= rhs
-export function linhas(itens, lim) {
+// linhas do modelo: coef·x >= ou <= rhs. risco (engine/zscore.js): a margem de segurança dos mínimos; sem ele, a composição média
+export function linhas(itens, lim, risco = null) {
   const out = [];
   for (const [c, [lo, hi]] of Object.entries(lim)) {
-    const a = itens.map((it) => porGrama(it.f, c));
+    const media = itens.map((it) => porGrama(it.f, c));
     for (const [v, s] of [[lo, 1], [hi, -1]]) {
       if (v == null || (s > 0 && v <= 0)) continue;
+      const a = s > 0 && risco ? reduzir(risco, c, media) : media;
       out.push(PCT[c] ? { c, s, a: a.map((y, i) => y - (v / 100) * porGrama(itens[i].f, 'kcal')), b: 0, esc: 20 * v } : { c, s, a, b: v, esc: v || 1 });
     }
   }
-  return out;
+  return risco ? out.concat(margens(risco, itens, lim)) : out;
 }
 export const num = (v) => (v < 0 ? '- ' : '+ ') + Math.abs(v).toPrecision(15);
 const soma = (a, p = 'x') => a.map((v, i) => (v ? `${num(v)} ${p}${i}` : '')).filter(Boolean).join(' ') || '0 x0';
 // folga: cada exigência pode falhar, com multa proporcional à falta (para achar a dieta mais próxima quando não há solução)
-const texto = (itens, L, folga) => [
-  'Minimize', ` obj: ${folga ? L.map((l, i) => `${num(1 / l.esc)} f${i}`).join(' ') : soma(itens.map((it) => it.preco / 1000))}`, 'Subject To',
-  ...L.map((l, i) => ` r${i}: ${soma(l.a)}${folga ? ` ${l.s > 0 ? '+' : '-'} f${i}` : ''} ${l.s > 0 ? '>=' : '<='} ${l.b}`),
+const texto = (itens, L, folga, extra) => [
+  'Minimize', ` obj: ${folga ? L.map((l, i) => (l.k ? '' : `${num(1 / l.esc)} f${i}`)).filter(Boolean).join(' ') : soma(itens.map((it) => it.preco / 1000))}`, 'Subject To',
+  ...L.map((l, i) => ` r${i}: ${soma(l.a)}${l.mais ?? ''}${folga ? (l.k ? ` ${num(l.k)} f${L.findIndex((q) => q.c === l.c && q.s > 0)}` : ` ${l.s > 0 ? '+' : '-'} f${i}`) : ''} ${l.s > 0 ? '>=' : '<='} ${l.b}`), ...extra.map((e, i) => ` e${i}: ${e}`),
   'Bounds', ...itens.map((it, i) => ` ${it.min} <= x${i} <= ${it.max}`), 'End'].join('\n');
 
 // O HiGHS, sem refazer contas: a mais barata, a mais saudável e a do orçamento passam pelos mesmos problemas, e trocar de opção também.
@@ -70,25 +72,30 @@ export function solucao(highs, t) {
   return r;
 }
 
+// o mínimo com a margem e o mesmo mínimo pela média são um só
+const juntas = (l) => l.filter((q, i) => { const j = l.findIndex((o) => o.c === q.c && o.s === q.s); if (j < i) l[j].v += q.v; return j === i; });
+
 // itens: [{f, preco (R$/kg), min, max (g/dia)}]; lim: {nutriente: [mín, máx]}
-export function resolver(highs, itens, lim) {
+export function resolver(highs, itens, lim, risco = null) {
   if (!itens.length) return { ok: false, x: [], custo: 0, faltas: [], T: totais([], []) };
-  const L = linhas(itens, lim), xs = (r) => itens.map((_, i) => Math.max(0, r.Columns['x' + i]?.Primal ?? 0));
+  let L; const xs = (r) => itens.map((_, i) => Math.max(0, r.Columns['x' + i]?.Primal ?? 0));
   const custoDe = (x) => x.reduce((s, v, i) => s + (v * itens[i].preco) / 1000, 0);
-  let r = solucao(highs, texto(itens, L));
+  // com a margem da dieta toda, a conta se repete até a margem valer em todos os mínimos (apertar)
+  const calcular = (folga) => { for (;;) { L = linhas(itens, lim, risco); const r = solucao(highs, texto(itens, L, folga, retas(risco, lim))); if (r.Status !== 'Optimal' || !apertar(risco, itens, lim, xs(r), 1, folga && ((c) => r.Columns['f' + L.findIndex((q) => q.c === c && q.s > 0)]?.Primal ?? 0))) return r; } };
+  let r = calcular();
   if (r.Status === 'Optimal') {
     const x = xs(r), T = totais(itens, x), row = Object.values(r.Rows).reduce((o, q) => ((o[q.Name] = q.Dual ?? 0), o), {});
     return {
-      ok: true, x, custo: custoDe(x), T, faltas: [],
+      ok: true, x, custo: custoDe(x), T, M: comMargem(risco, itens, lim, x, T), faltas: [],
       // preço (R$/kg) a partir do qual um alimento fora da dieta entraria
       entra: itens.map((it, i) => (x[i] < 1e-6 && it.max > 0 ? it.preco - 1000 * (r.Columns['x' + i]?.Dual ?? 0) : null)),
       // R$ por dia que 1% de cada limite custa
-      pesa: L.map((l, i) => ({ c: l.c, s: l.s, v: Math.abs(row['r' + i] ?? 0) * (PCT[l.c] ? (lim[l.c][l.s > 0 ? 0 : 1] / 100) * T.kcal * .01 : l.b * .01) })).filter((q) => q.v > 1e-6).sort((a, b) => b.v - a.v),
+      pesa: juntas(L.map((l, i) => ({ c: l.c, s: l.s, v: Math.abs(row['r' + i] ?? 0) * (PCT[l.c] ? (lim[l.c][l.s > 0 ? 0 : 1] / 100) * T.kcal * .01 : l.b * .01) }))).filter((q) => q.v > 1e-6).sort((a, b) => b.v - a.v),
     };
   }
-  r = solucao(highs, texto(itens, L, true));
+  r = calcular(true);
   if (r.Status !== 'Optimal') return { ok: false, x: [], custo: 0, faltas: [], T: totais([], []) };
-  const x = xs(r), T = totais(itens, x), faltas = [];
-  L.forEach((l) => { const v = lim[l.c][l.s > 0 ? 0 : 1], d = l.s * (v - T[l.c]); if (d > 1e-6 * (v || 1)) faltas.push({ c: l.c, s: l.s, v, tem: T[l.c] }); });
-  return { ok: false, x, custo: custoDe(x), T, faltas };
+  const x = xs(r), T = totais(itens, x), M = comMargem(risco, itens, lim, x, T), faltas = [];
+  L.forEach((l) => { if (l.k) return; const tem = l.s > 0 ? M?.[l.c] ?? T[l.c] : T[l.c], v = lim[l.c][l.s > 0 ? 0 : 1], d = l.s * (v - tem); if (d > (risco ? 2e-5 : 1e-6) * (v || 1)) faltas.push({ c: l.c, s: l.s, v, tem }); });
+  return { ok: false, x, custo: custoDe(x), T, M, faltas };
 }

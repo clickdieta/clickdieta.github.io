@@ -12,6 +12,8 @@ O site baixa o `vendor/highs-lite.wasm`: o `vendor/highs.wasm` só com as funç�
 
 Os preços de mercado (`dados/mercado.json`) são lidos toda semana por `tools/mercado.py`, em uma tarefa do GitHub. As fontes e as estimativas estão descritas no próprio programa.
 
+O cálculo pode ser feito de três formas: pela composição média, com Z-score em cada alimento ou com Z-score na dieta toda (`engine/zscore.js`). A margem vale para os mínimos de proteína, fibra, minerais, vitaminas, ácidos graxos e aminoácidos. Energia, carboidrato, sódio, porcentagens da energia e máximos usam a média. Os desvios padrão (`engine/desvios.js`) são gerados por `tools/desvios.py` com os dados do USDA (SR Legacy e Foundation Foods) e de cinco estudos brasileiros, descritos no próprio programa.
+
 Para abrir no computador:
 
     python3 -m http.server 8797 --bind 127.0.0.1

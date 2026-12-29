@@ -4,6 +4,7 @@ import { dri, rda89, RDA89 } from '../engine/exigencias.js';
 import { PLANILHA, INICIAL } from '../engine/exemplos.js';
 import { nota, maisSaudavel, juntar, oms, GRUPO, MENOS, MAXPADRAO } from '../engine/iqd.js';
 import { ULTRA, partes } from '../engine/classes.js';
+import { RISCO, FAIXA_P, lerDesvios, preparar, desvio, chance } from '../engine/zscore.js';
 import { PRATO, setor, montar, girar } from './prato.js';
 import { L as diz, LANGS, lang, loc, en, ler, campo, nome, rotulo, categoria, minuscula, trocar, carregar } from './idioma.js';
 
@@ -17,8 +18,8 @@ const N = (c) => rotulo(c, NUTR[c][0]), Q = (c) => rotulo(GRUPO[c] ? c : 'q_' + 
 const PADRAO = { sexo: 'm', idade: 35, peso: 70, altura: 178, atividade: 1, fase: '', semanas: 28, imc: 1, meses: 0 };
 const FAIXAS = { idade: [1, 110], peso: [5, 250], altura: [50, 230], semanas: [1, 42] };
 const doExemplo = (l) => l.map(([n, preco, min, max]) => ({ n, preco, min, max }));
-let st, F, highs, ultimo; // st: {ref 'dri'|'89', cat, p, itens, ed (limites alterados), pessoas, dias, modo, teto (R$ por dia)}
-const novo = () => ({ ref: 'dri', cat: 6, p: { ...PADRAO }, itens: doExemplo(INICIAL), ed: {}, pessoas: 1, dias: 7, modo: 'barata', teto: null });
+let st, F, highs, ultimo; // st: {ref 'dri'|'89', cat, p, itens, ed (limites alterados), pessoas, dias, modo, teto (R$ por dia), risco {modo, p}, dp (desvios informados)}
+const novo = () => ({ ref: 'dri', cat: 6, p: { ...PADRAO }, itens: doExemplo(INICIAL), ed: {}, pessoas: 1, dias: 7, modo: 'barata', teto: null, risco: { ...RISCO }, dp: {} });
 
 // ---------- guardar, ler e compartilhar ----------
 function validar(o) { // dados do link ou do navegador: só passa o que é número, está na faixa e existe na tabela
@@ -36,6 +37,8 @@ function validar(o) { // dados do link ou do navegador: só passa o que é núme
   s.pessoas = n(Math.trunc(o.pessoas), 1, 100000, 1); s.dias = n(Math.trunc(o.dias), 1, 3650, 7);
   if (['saude', 'teto'].includes(o.modo)) s.modo = o.modo;
   s.teto = n(o.teto, .01, 1e5, null); if (s.modo === 'teto' && s.teto == null) s.modo = 'saude';
+  if (['ing', 'feed'].includes(o.risco?.modo)) s.risco.modo = o.risco.modo; s.risco.p = n(o.risco?.p, ...FAIXA_P, RISCO.p);
+  for (const k in o.dp ?? {}) if (F.has(+k)) for (const c in o.dp[k] ?? {}) if (Object.hasOwn(NUTR, c) && lim(o.dp[k][c]) != null) (s.dp[+k] ??= {})[c] = o.dp[k][c];
   return s;
 }
 const guardar = () => { try { localStorage.setItem('clickdieta', JSON.stringify(st)); } catch { /* sem armazenamento: segue sem guardar */ } };
@@ -156,27 +159,32 @@ const max = (it) => it.max ?? 1000; // sem máximo informado: 1.000 g, como na p
 const IDADE89 = [2, 5, 8]; // as categorias de criança da RDA de 1989; as demais já estão na faixa da OMS para maiores de 10 anos
 const idade = () => (st.ref === '89' ? IDADE89[st.cat] ?? 30 : st.p.idade);
 const modo = () => (idade() < 2 ? 'barata' : st.modo); // o índice e os limites da OMS não valem antes dos 2 anos
+let D, vez = 0; // D: os desvios padrão, baixados só quando usados
+const desvios = async () => (D ??= lerDesvios(await import('../engine/desvios.js')));
+const semResposta = () => responder(diz('Não foi possível concluir o cálculo', 'The calculation could not be completed', 'No fue posible concluir el cálculo'), diz('Recarregue a página para tentar de novo. Seus dados estão guardados neste navegador.', 'Reload the page to try again. Your data are kept in this browser.', 'Recargue la página para intentarlo de nuevo. Sus datos están guardados en este navegador.'));
 async function rodar() {
   if (!highs) return;
+  const eu = ++vez; mostrarRisco();
+  if (st.risco.modo !== 'none' && !D) { try { await desvios(); } catch (err) { console.error(err); semResposta(); return; } if (eu !== vez) return; }
   const L = limites(), trocado = st.itens.filter((it) => (it.min ?? 0) > max(it)), trocadoN = Object.keys(L).filter((c) => L[c][0] != null && L[c][1] != null && L[c][0] > L[c][1]);
   $$('#t-ali tr[data-r]').forEach((r) => r.classList.toggle('trocado', trocado.some((x) => x.n === +r.dataset.r)));
   $$('#t-nut tr[data-c]').forEach((r) => r.classList.toggle('trocado', trocadoN.includes(r.dataset.c)));
   if (trocado.length || trocadoN.length) { const q = lista([...trocado.map((x) => nome(F.get(x.n))), ...trocadoN.map(N)]); responder(diz('Há um limite invertido', 'One limit is reversed', 'Hay un límite invertido'), diz(`O mínimo está maior que o máximo em: ${q}. Corrija para refazer o cálculo.`, `The minimum is higher than the maximum in: ${q}. Correct it to run the calculation again.`, `El mínimo es mayor que el máximo en: ${q}. Corríjalo para rehacer el cálculo.`)); return; }
   const usar = st.itens.filter((it) => it.preco != null).map((it) => ({ f: F.get(it.n), preco: it.preco, min: it.min ?? 0, max: max(it) }));
-  const usarS = usar.map((u) => (st.itens.find((x) => x.n === u.f.n).max == null ? { ...u, max: Math.max(MAXPADRAO, u.min) } : u)), LS = juntar(L, idade()), m = modo();
+  const usarS = usar.map((u) => (st.itens.find((x) => x.n === u.f.n).max == null ? { ...u, max: Math.max(MAXPADRAO, u.min) } : u)), LS = juntar(L, idade()), m = modo(), comRisco = (i) => preparar(i, st.risco, D, st.dp);
   const contas = () => {
-    const c = { barata: resolver(highs, usar, L) };
+    const c = { barata: resolver(highs, usar, L, comRisco(usar)) };
     if (idade() >= 2 && usar.length) {
-      c.saude = maisSaudavel(highs, usarS, LS, F);
+      c.saude = maisSaudavel(highs, usarS, LS, F, null, comRisco(usarS));
       if (m === 'teto' && st.teto == null && c.saude.ok) { st.teto = Math.max(Math.ceil(c.saude.piso * 10) / 10, Math.round(c.saude.piso + c.saude.custo) / 2); guardar(); } // valor de partida: no meio entre o mínimo e a mais saudável
-      if (st.teto != null) c.teto = maisSaudavel(highs, usarS, LS, F, st.teto);
+      if (st.teto != null) c.teto = maisSaudavel(highs, usarS, LS, F, st.teto, comRisco(usarS));
     }
     return c;
   };
   let c;
-  try { c = contas(); } catch { try { await ligar(true); c = contas(); } catch (err) { console.error(err); responder(diz('Não foi possível concluir o cálculo', 'The calculation could not be completed', 'No fue posible concluir el cálculo'), diz('Recarregue a página para tentar de novo. Seus dados estão guardados neste navegador.', 'Reload the page to try again. Your data are kept in this browser.', 'Recargue la página para intentarlo de nuevo. Sus datos están guardados en este navegador.')); return; } }
+  try { c = contas(); } catch { try { await ligar(true); c = contas(); } catch (err) { console.error(err); semResposta(); return; } }
   const saude = m !== 'barata' && !!c[m]; // sem alimentos não há o que comparar
-  ultimo = { r: c[saude ? m : 'barata'], usar: saude ? usarS : usar, L: saude ? LS : L, saude, c }; mostrar();
+  ultimo = { r: c[saude ? m : 'barata'], usar: saude ? usarS : usar, L: saude ? LS : L, saude, c, m: saude ? m : 'barata' }; mostrar(); comparar();
 }
 const responder = (t, s, extra = '') => { $('#resposta').innerHTML = `<h1>${t}</h1><p class="sob">${h(s)}</p>${extra}`; };
 const reais = (v) => `R$\u00a0${fmt(v, 2)}`;
@@ -185,16 +193,17 @@ function mostrar() {
   const usados = r.x.filter((v) => v >= .5).length, T = r.T;
   // resposta
   const aviso = semPreco ? `<p class="aten">${diz(semPreco === 1 ? '1 alimento está sem preço e ficou fora do cálculo.' : `${semPreco} alimentos estão sem preço e ficaram fora do cálculo.`, semPreco === 1 ? '1 food has no price and was left out of the calculation.' : `${semPreco} foods have no price and were left out of the calculation.`, semPreco === 1 ? '1 alimento está sin precio y quedó fuera del cálculo.' : `${semPreco} alimentos están sin precio y quedaron fuera del cálculo.`)}</p>` : '';
-  const original = r.ok && st.ref === '89' && st.cat === 6 && !Object.keys(st.ed).length && JSON.stringify(st.itens) === JSON.stringify(doExemplo(PLANILHA)) ? `<p class="aten">${diz('Na planilha em Excel, este exemplo custa R$ 7,92. A diferença vem do leite desnatado: lá, a energia e a proteína dele contam como zero.', 'In the Excel workbook, this example costs R$ 7.92. The difference comes from the nonfat milk: there, its energy and protein count as zero.', 'En la planilla de Excel, este ejemplo cuesta R$ 7,92. La diferencia viene de la leche descremada: allí, su energía y su proteína cuentan como cero.')}</p>` : '';
+  const original = r.ok && st.risco.modo === 'none' && st.ref === '89' && st.cat === 6 && !Object.keys(st.ed).length && JSON.stringify(st.itens) === JSON.stringify(doExemplo(PLANILHA)) ? `<p class="aten">${diz('Na planilha em Excel, este exemplo custa R$ 7,92. A diferença vem do leite desnatado: lá, a energia e a proteína dele contam como zero.', 'In the Excel workbook, this example costs R$ 7.92. The difference comes from the nonfat milk: there, its energy and protein count as zero.', 'En la planilla de Excel, este ejemplo cuesta R$ 7,92. La diferencia viene de la leche descremada: allí, su energía y su proteína cuentan como cero.')}</p>` : '';
+  const pc = fmtP(st.risco.p), margem = st.risco.modo === 'none' ? '' : `<p class="aten">${r.ok ? diz(`Com margem de segurança: ${pc}% de probabilidade ou mais de atender ao mínimo de cada nutriente com margem.`, `With a safety margin: a probability of ${pc}% or more of meeting the minimum of each nutrient with a margin.`, `Con margen de seguridad: ${pc}% de probabilidad o más de cumplir el mínimo de cada nutriente con margen.`) : diz(`A margem de segurança a ${pc}% de probabilidade aumenta o teor necessário. Uma probabilidade menor pode tornar a dieta possível.`, `The safety margin at a probability of ${pc}% raises the content needed. A lower probability may make the diet possible.`, `El margen de seguridad al ${pc}% de probabilidad aumenta el contenido necesario. Una probabilidad menor puede hacer posible la dieta.`)}</p>`;
   const g_ = fmt(T.total), kc = fmt(T.kcal), pr = fmt(T.prot), nt = pontos(q100.total), rs = reais(r.custo);
   if (!usar.length) responder(diz('Comece pelos alimentos', 'Start with the foods', 'Comience por los alimentos'), diz('Adicione alimentos à lista e informe o preço de cada um. A dieta é calculada na hora.', 'Add foods to the list and enter the price of each one. The diet is calculated right away.', 'Agregue alimentos a la lista e indique el precio de cada uno. La dieta se calcula al instante.'), aviso);
-  else if (r.caro) { const te = reais(st.teto), mi = reais(minimo(r)); responder(diz(`${te} por dia não são suficientes`, `${te} per day is not enough`, `${te} por día no son suficientes`), diz(`Com estes alimentos e preços, a dieta que atende às exigências e aos limites da OMS custa no mínimo ${mi} por dia. Ela aparece abaixo, com nota ${nt} de 100.`, `With these foods and prices, the diet that meets the requirements and the WHO limits costs at least ${mi} per day. It is shown below, with a score of ${nt} out of 100.`, `Con estos alimentos y precios, la dieta que cumple los requerimientos y los límites de la OMS cuesta como mínimo ${mi} por día. Aparece abajo, con nota ${nt} de 100.`), `<button type="button" class="btn" data-teto="${minimo(r)}">${diz(`Usar ${mi} por dia`, `Use ${mi} per day`, `Usar ${mi} por día`)}</button>${aviso}`); }
-  else if (r.ok && saude) { const te = st.modo === 'teto' && reais(st.teto); responder(diz(`A dieta mais saudável${te ? ` até ${te}` : ''} tem nota ${nt} de 100 e sai por ${rs} por dia`, `The healthiest diet${te ? ` within ${te}` : ''} scores ${nt} out of 100 and costs ${rs} per day`, `La dieta más saludable${te ? ` hasta ${te}` : ''} tiene nota ${nt} de 100 y cuesta ${rs} por día`), diz(`Com ${g_} g de ${usados} ${usados === 1 ? 'alimento' : 'alimentos'}, atende a todas as exigências de ${quem()} e aos limites da OMS: ${kc} kcal e ${pr} g de proteína.`, `With ${g_} g of ${usados} ${usados === 1 ? 'food' : 'foods'}, it meets all the requirements of ${quem()} and the WHO limits: ${kc} kcal and ${pr} g of protein.`, `Con ${g_} g de ${usados} ${usados === 1 ? 'alimento' : 'alimentos'}, cumple todos los requerimientos de ${quem()} y los límites de la OMS: ${kc} kcal y ${pr} g de proteína.`), ultraUsados(usar, r) + menor(q100, usar) + aviso); }
-  else if (r.ok) responder(diz(`A dieta de menor custo sai por ${rs} por dia`, `The least-cost diet comes to ${rs} per day`, `La dieta de menor costo cuesta ${rs} por día`), diz(`Com ${g_} g de ${usados} ${usados === 1 ? 'alimento' : 'alimentos'}, atende a todas as exigências de ${quem()}: ${kc} kcal e ${pr} g de proteína.`, `With ${g_} g of ${usados} ${usados === 1 ? 'food' : 'foods'}, it meets all the requirements of ${quem()}: ${kc} kcal and ${pr} g of protein.`, `Con ${g_} g de ${usados} ${usados === 1 ? 'alimento' : 'alimentos'}, cumple todos los requerimientos de ${quem()}: ${kc} kcal y ${pr} g de proteína.`), original + aviso);
+  else if (r.caro) { const te = reais(st.teto), mi = reais(minimo(r)); responder(diz(`${te} por dia não são suficientes`, `${te} per day is not enough`, `${te} por día no son suficientes`), diz(`Com estes alimentos e preços, a dieta que atende às exigências e aos limites da OMS custa no mínimo ${mi} por dia. Ela aparece abaixo, com nota ${nt} de 100.`, `With these foods and prices, the diet that meets the requirements and the WHO limits costs at least ${mi} per day. It is shown below, with a score of ${nt} out of 100.`, `Con estos alimentos y precios, la dieta que cumple los requerimientos y los límites de la OMS cuesta como mínimo ${mi} por día. Aparece abajo, con nota ${nt} de 100.`), `<button type="button" class="btn" data-teto="${minimo(r)}">${diz(`Usar ${mi} por dia`, `Use ${mi} per day`, `Usar ${mi} por día`)}</button>${margem}${aviso}`); }
+  else if (r.ok && saude) { const te = st.modo === 'teto' && reais(st.teto); responder(diz(`A dieta mais saudável${te ? ` até ${te}` : ''} tem nota ${nt} de 100 e sai por ${rs} por dia`, `The healthiest diet${te ? ` within ${te}` : ''} scores ${nt} out of 100 and costs ${rs} per day`, `La dieta más saludable${te ? ` hasta ${te}` : ''} tiene nota ${nt} de 100 y cuesta ${rs} por día`), diz(`Com ${g_} g de ${usados} ${usados === 1 ? 'alimento' : 'alimentos'}, atende a todas as exigências de ${quem()} e aos limites da OMS: ${kc} kcal e ${pr} g de proteína.`, `With ${g_} g of ${usados} ${usados === 1 ? 'food' : 'foods'}, it meets all the requirements of ${quem()} and the WHO limits: ${kc} kcal and ${pr} g of protein.`, `Con ${g_} g de ${usados} ${usados === 1 ? 'alimento' : 'alimentos'}, cumple todos los requerimientos de ${quem()} y los límites de la OMS: ${kc} kcal y ${pr} g de proteína.`), margem + ultraUsados(usar, r) + menor(q100, usar) + aviso); }
+  else if (r.ok) responder(diz(`A dieta de menor custo sai por ${rs} por dia`, `The least-cost diet comes to ${rs} per day`, `La dieta de menor costo cuesta ${rs} por día`), diz(`Com ${g_} g de ${usados} ${usados === 1 ? 'alimento' : 'alimentos'}, atende a todas as exigências de ${quem()}: ${kc} kcal e ${pr} g de proteína.`, `With ${g_} g of ${usados} ${usados === 1 ? 'food' : 'foods'}, it meets all the requirements of ${quem()}: ${kc} kcal and ${pr} g of protein.`, `Con ${g_} g de ${usados} ${usados === 1 ? 'alimento' : 'alimentos'}, cumple todos los requerimientos de ${quem()}: ${kc} kcal y ${pr} g de proteína.`), margem + original + aviso);
   else {
     const f = r.faltas.map(({ c, s, v, tem }) => { const [, un, d] = NUTR[c], dd = Math.max(d, Math.abs(v - tem) < 1 ? 2 : 0), x = `${fmt(tem, dd)} ${un}`, y = fmt(v, d); return { c, s, t: `${N(c)}: ${s > 0 ? diz(`chega a ${x}, e o mínimo é ${y}`, `reaches ${x}, and the minimum is ${y}`, `llega a ${x}, y el mínimo es ${y}`) : diz(`soma ${x}, e o máximo é ${y}`, `adds up to ${x}, and the maximum is ${y}`, `suma ${x}, y el máximo es ${y}`)}` }; });
     const rico = f.find((x) => x.s > 0 && !['total', 'pprot', 'pcarb', 'plip', 'alcool', 'fv'].includes(x.c)), rn = rico && minuscula(N(rico.c));
-    responder(saude && ultimo.c.barata.ok ? diz('Estes alimentos não atendem aos limites da opção saudável', 'These foods do not meet the limits of the healthy option', 'Estos alimentos no cumplen los límites de la opción saludable') : diz('Estes alimentos não atendem a todos os limites', 'These foods do not meet all the limits', 'Estos alimentos no cumplen todos los límites'), diz(`Abaixo está a combinação mais próxima possível, por ${rs} por dia.`, `Below is the closest possible combination, for ${rs} per day.`, `Abajo está la combinación más cercana posible, por ${rs} por día.`), `<ul class="faltas">${f.slice(0, 5).map((x) => `<li>${h(x.t)}.</li>`).join('')}${f.length > 5 ? `<li>${diz(`E mais ${f.length - 5}, na tabela de nutrientes.`, `And ${f.length - 5} more, in the nutrient table.`, `Y ${f.length - 5} más, en la tabla de nutrientes.`)}</li>` : ''}</ul>${f.some((x) => x.c === 'fv') ? `<button type="button" class="btn" data-rico="q:vegetais">${diz('Ver verduras e legumes', 'See vegetables', 'Ver verduras y hortalizas')}</button> <button type="button" class="btn" data-rico="q:inteiras">${diz('Ver frutas', 'See fruits', 'Ver frutas')}</button>` : rico ? `<button type="button" class="btn" data-rico="${rico.c}">${diz(`Ver alimentos ricos em ${rn}`, `See foods rich in ${rn}`, `Ver alimentos ricos en ${rn}`)}</button>` : ''}${aviso}`);
+    responder(saude && ultimo.c.barata.ok ? diz('Estes alimentos não atendem aos limites da opção saudável', 'These foods do not meet the limits of the healthy option', 'Estos alimentos no cumplen los límites de la opción saludable') : diz('Estes alimentos não atendem a todos os limites', 'These foods do not meet all the limits', 'Estos alimentos no cumplen todos los límites'), diz(`Abaixo está a combinação mais próxima possível, por ${rs} por dia.`, `Below is the closest possible combination, for ${rs} per day.`, `Abajo está la combinación más cercana posible, por ${rs} por día.`), `<ul class="faltas">${f.slice(0, 5).map((x) => `<li>${h(x.t)}.</li>`).join('')}${f.length > 5 ? `<li>${diz(`E mais ${f.length - 5}, na tabela de nutrientes.`, `And ${f.length - 5} more, in the nutrient table.`, `Y ${f.length - 5} más, en la tabla de nutrientes.`)}</li>` : ''}</ul>${f.some((x) => x.c === 'fv') ? `<button type="button" class="btn" data-rico="q:vegetais">${diz('Ver verduras e legumes', 'See vegetables', 'Ver verduras y hortalizas')}</button> <button type="button" class="btn" data-rico="q:inteiras">${diz('Ver frutas', 'See fruits', 'Ver frutas')}</button>` : rico ? `<button type="button" class="btn" data-rico="${rico.c}">${diz(`Ver alimentos ricos em ${rn}`, `See foods rich in ${rn}`, `Ver alimentos ricos en ${rn}`)}</button>` : ''}${margem}${aviso}`);
   }
   $('#agora').textContent = !usar.length ? '' : r.ok ? (saude ? diz(`${rs} por dia, nota ${nt} de 100`, `${rs} per day, score ${nt} out of 100`, `${rs} por día, nota ${nt} de 100`) : diz(`${rs} por dia, exigências atendidas`, `${rs} per day, requirements met`, `${rs} por día, requerimientos cumplidos`)) : diz(`${rs} por dia, com limites não atendidos`, `${rs} per day, with limits not met`, `${rs} por día, con límites no cumplidos`);
   // prato
@@ -214,8 +223,9 @@ function mostrar() {
   const falta = new Map(r.faltas.map((q) => [q.c, q.s]));
   $$('#t-nut tr[data-c]').forEach((tr) => {
     const c = tr.dataset.c, [, , d] = NUTR[c], v = T[c] ?? 0, [a, b] = L[c] ?? [], s = falta.get(c), ind = usar.filter((u, i) => r.x[i] >= .5 && semDado(u.f, c)), sem = ind.reduce((q, u) => q + r.x[pos.get(u.f.n)], 0) > .05 * T.total ? ind : [];
-    $('.v', tr).textContent = fmt(v, d); tr.classList.toggle('falta', !!s);
-    const pct = a ? (100 * v) / a : null, noLim = b != null && v > b * (1 - 1e-6);
+    const mg = r.M?.[c]; // o teor com a margem: é ele que precisa atingir o mínimo
+    $('.v', tr).innerHTML = fmt(v, d) + (mg == null ? '' : `<small>${fmt(mg, d)} ${diz('com a margem', 'with the margin', 'con el margen')}</small>`); tr.classList.toggle('falta', !!s);
+    const pct = a ? (100 * (mg ?? v)) / a : null, noLim = b != null && v > b * (1 - 1e-6);
     $('.rel', tr).innerHTML = (pct == null ? '' : `<span class="barra" style="--p:${Math.min(1, pct / 250).toFixed(3)}" aria-hidden="true"></span><span>${fmt(pct)}%</span>`) + (s ? `<em>${s > 0 ? diz('abaixo do mínimo', 'below the minimum', 'por debajo del mínimo') : diz('acima do máximo', 'above the maximum', 'por encima del máximo')}</em>` : noLim && b > 0 ? `<i>${diz('no máximo', 'at the maximum', 'en el máximo')}</i>` : '') + (sem.length && (a != null || b != null) ? `<i title="${h(lista(sem.map((u) => nome(u.f))))}">${sem.length} ${diz('sem dado', 'no data', 'sin dato')}<span class="sr">: ${h(lista(sem.map((u) => nome(u.f))))}</span></i>` : '');
   });
   mostrarObjetivo(); mostrarQualidade(q100);
@@ -225,6 +235,69 @@ function mostrar() {
   $('#pesa').innerHTML = pesa.length ? `<table class="tab"><tbody>${pesa.map((q) => `<tr><th scope="row">${N(q.c)}<small>${q.s > 0 ? diz('mínimo', 'minimum', 'mínimo') : diz('máximo', 'maximum', 'máximo')}</small></th><td class="rel"><span class="barra lisa" style="--p:${(q.v / topo).toFixed(3)}" aria-hidden="true"></span></td><td class="n">${reais(q.v)}</td></tr>`).join('')}</tbody></table>` : `<p class="nota">${r.ok ? diz('Nenhuma exigência pesa no custo: ele depende só dos mínimos de cada alimento.', 'No requirement affects the cost: it depends only on the minimum of each food.', 'Ningún requerimiento pesa en el costo: depende solo de los mínimos de cada alimento.') : diz('Disponível quando a dieta atende a todos os limites.', 'Available when the diet meets all the limits.', 'Disponible cuando la dieta cumple todos los límites.')}</p>`;
   mostrarFicha();
 }
+// ---------- forma de cálculo ----------
+const fmtP = (p) => fmt(p, Number.isInteger(p) ? 0 : 1), FORMAS = ['none', 'ing', 'feed'], forma = (k) => $(`[data-t="r_${k}"]`).textContent;
+function mostrarRisco() {
+  const { modo: k, p } = st.risco; $$('#risco [name=risco]').forEach((i) => { i.checked = i.value === k; }); $('#prob').hidden = k === 'none';
+  if (document.activeElement !== $('#p-num')) { $('#p-num').value = campo(p); $('#p-num').removeAttribute('aria-invalid'); $('#e-prob').textContent = ''; }
+  $$('#prob [data-p]').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.p === p));
+}
+$('#risco').addEventListener('change', (e) => { if (e.target.name !== 'risco') return; st.risco.modo = e.target.value; calcular(); });
+$('#risco').addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (b) { st.risco.p = +b.dataset.p; calcular(); } });
+$('#p-num').addEventListener('input', (e) => {
+  const v = ler(e.target.value), ruim = !(v >= FAIXA_P[0] && v <= FAIXA_P[1]);
+  e.target.setAttribute('aria-invalid', ruim); $('#e-prob').textContent = ruim ? diz('Informe a probabilidade, de 50 a 99%.', 'Enter the probability, from 50 to 99%.', 'Indique la probabilidad, de 50 a 99%.') : ''; if (ruim) return;
+  st.risco.p = v; calcular(90);
+});
+$('#p-num').addEventListener('blur', mostrarRisco);
+
+// a comparação só é calculada quando o quadro aparece na tela
+let naTela = false, esperaC;
+new IntersectionObserver(([e]) => { naTela = e.isIntersecting; if (naTela) comparar(); }, { rootMargin: '300px' }).observe($('#margem'));
+function comparar() { clearTimeout(esperaC); $('#compara').setAttribute('aria-busy', !ultimo?.formas); if (naTela && ultimo && !ultimo.formas) esperaC = setTimeout(fazerComparacao, 150); }
+async function fazerComparacao() {
+  const u = ultimo, { usar, L, m } = u; if (!usar.length) { $('#n-comp').textContent = diz('Disponível quando houver uma dieta calculada.', 'Available when there is a calculated diet.', 'Disponible cuando haya una dieta calculada.'); $('#compara').innerHTML = ''; $('#d-qtd').hidden = true; u.formas = {}; $('#compara').removeAttribute('aria-busy'); mostrarDesvios(); return; }
+  try {
+    await desvios(); if (u !== ultimo) return;
+    const R = (k) => preparar(usar, { ...st.risco, modo: k }, D, st.dp), medir = R('feed'), conta = (k) => (k === st.risco.modo ? u.r : m === 'barata' ? resolver(highs, usar, L, R(k)) : maisSaudavel(highs, usar, L, F, m === 'teto' ? st.teto : null, R(k)));
+    const f = {}; for (const k of FORMAS) { const r = conta(k), ok = r.ok && !r.caro; f[k] = { r, ok, nota: nota(usar, r.x, F).total, pior: ok ? chance(medir, usar, L, r.x) : null }; }
+    u.formas = f; $('#compara').removeAttribute('aria-busy');
+  } catch (err) { console.error(err); $('#compara').innerHTML = `<p class="nota">${diz('Não foi possível fazer a comparação. Recarregue a página para tentar de novo.', 'The comparison could not be made. Reload the page to try again.', 'No fue posible hacer la comparación. Recargue la página para intentarlo de nuevo.')}</p>`; return; }
+  mostrarComparacao(); mostrarDesvios();
+}
+function mostrarComparacao() {
+  const { formas: f, usar, m } = ultimo, base = f.none, pc = fmtP(st.risco.p);
+  $('#n-comp').textContent = diz(`Mesmos alimentos, preços, exigências e objetivo. Probabilidade utilizada nas opções com Z-score: ${pc}%.`, `Same foods, prices, requirements and goal. Probability used in the Z-score options: ${pc}%.`, `Mismos alimentos, precios, requerimientos y objetivo. Probabilidad utilizada en las opciones con Z-score: ${pc}%.`);
+  const t = { custo: diz('Custo, R$/dia', 'Cost, R$/day', 'Costo, R$/día'), dif: diz('Diferença', 'Difference', 'Diferencia'), nota: diz('Nota', 'Score', 'Nota'), pior: diz('Menor probabilidade', 'Lowest probability', 'Menor probabilidad') };
+  const prob = (p) => (p > .9995 ? `> ${fmt(99.9, 1)}%` : p < .001 ? `< ${fmt(.1, 1)}%` : `${fmt(100 * p, p > .99 ? 1 : 0)}%`);
+  $('#compara').innerHTML = `<table class="tab" id="t-comp"><thead><tr><th scope="col">${diz('Forma de cálculo', 'Calculation method', 'Forma de cálculo')}</th><th scope="col" class="n">${t.custo}</th><th scope="col" class="n">${t.dif}</th>${m === 'barata' ? '' : `<th scope="col" class="n">${t.nota}</th>`}<th scope="col">${t.pior}</th><th scope="col"><span class="sr">${diz('Escolha', 'Choice', 'Elección')}</span></th></tr></thead><tbody>${FORMAS.map((k) => { const { r, ok, nota: q, pior } = f[k], d = r.custo - base.r.custo;
+    return `<tr data-f="${k}"${k === st.risco.modo ? ' class="atual"' : ''}><th scope="row">${forma(k)}</th>${ok ? `<td class="n" data-l="${t.custo}">${fmt(r.custo, 2)}</td><td class="n" data-l="${t.dif}">${k === 'none' || !base.ok ? '' : `${d > .004 ? '+' : ''}${fmt(d, 2)}<small>${d > .004 ? '+' : ''}${fmt((100 * d) / base.r.custo, 1)}%</small>`}</td>${m === 'barata' ? '' : `<td class="n" data-l="${t.nota}">${pontos(q)}</td>`}<td data-l="${t.pior}">${pior ? `${prob(pior.p)}<small>${N(pior.c)}</small>` : ''}</td>` : `<td class="nao" colspan="${m === 'barata' ? 3 : 4}">${r.caro ? diz('O valor por dia não é suficiente', 'The amount per day is not enough', 'El valor por día no es suficiente') : diz('Estes alimentos não atendem a todos os limites', 'These foods do not meet all the limits', 'Estos alimentos no cumplen todos los límites')}</td>`}<td class="esc">${k === st.risco.modo ? `<b>${diz('Em uso', 'In use', 'En uso')}</b>` : `<button type="button" class="btn vazado" data-forma="${k}" aria-label="${diz('Usar', 'Use', 'Usar')}: ${forma(k)}">${diz('Usar', 'Use', 'Usar')}</button>`}</td></tr>`; }).join('')}</tbody></table><p class="nota">${diz('Menor probabilidade: a chance de a dieta atender ao mínimo do nutriente mais próximo do limite, entre os que têm margem. Considera que os alimentos variam de forma independente e segundo a distribuição normal, e vale para cada nutriente separadamente.', 'Lowest probability: the chance that the diet meets the minimum of the nutrient closest to its limit, among those with a margin. It assumes that the foods vary independently and follow the normal distribution, and it applies to each nutrient separately.', 'Menor probabilidad: la posibilidad de que la dieta cumpla el mínimo del nutriente más próximo al límite, entre los que tienen margen. Considera que los alimentos varían de forma independiente y según la distribución normal, y vale para cada nutriente por separado.')}</p>`;
+  const l = usar.map((u, i) => [u, FORMAS.map((k) => (f[k].ok ? f[k].r.x[i] : null))]).filter(([, x]) => x.some((v) => v >= .05)).sort((a, b) => Math.max(...b[1]) - Math.max(...a[1]));
+  $('#d-qtd').hidden = !l.length;
+  $('#qtd').innerHTML = `<table class="tab"><caption>${diz('Gramas por dia', 'Grams per day', 'Gramos por día')}</caption><thead><tr><th scope="col">${diz('Alimento', 'Food', 'Alimento')}</th>${FORMAS.map((k) => `<th scope="col" class="n">${forma(k)}</th>`).join('')}</tr></thead><tbody>${l.map(([u, x]) => `<tr><th scope="row">${h(nome(u.f))}</th>${x.map((v) => `<td class="n">${v == null ? '' : fmt(v, v > 0 && v < 10 ? 1 : 0)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+$('#compara').addEventListener('click', (e) => { const b = e.target.closest('[data-forma]'); if (b) { st.risco.modo = b.dataset.forma; $('#margem').tabIndex = -1; $('#margem').focus({ preventScroll: true }); calcular(); } });
+
+// os desvios padrão de um alimento da lista: os da tabela ou os informados
+function mostrarDesvios() {
+  if (!D || !$('#d-dp').open || $('#dp').contains(document.activeElement)) return; // não troca a tabela enquanto a pessoa digita nela
+  const s = $('#dp-ali'), n = st.itens.some((x) => x.n === +s.value) ? +s.value : st.itens[0]?.n; s.innerHTML = st.itens.map((x) => `<option value="${x.n}"${x.n === n ? ' selected' : ''}>${h(nome(F.get(x.n)))}</option>`).join('');
+  const f = F.get(n), L = limites(); if (!f) { $('#dp').innerHTML = ''; return; }
+  const cs = D.nuts.filter((c) => L[c]?.[0] > 0), O = { '': 'USDA', b: diz('Brasil', 'Brazil', 'Brasil'), g: diz('Mediana do grupo', 'Group median', 'Mediana del grupo') }, dps = diz('Desvio padrão', 'Standard deviation', 'Desviación estándar');
+  $('#dp').innerHTML = `<table class="tab" id="t-dp"><thead><tr><th scope="col">${diz('Nutriente', 'Nutrient', 'Nutriente')}</th><th scope="col" class="n">${diz('Média', 'Mean', 'Media')}</th><th scope="col">${dps}</th><th scope="col">${diz('Fonte', 'Source', 'Fuente')}</th></tr></thead><tbody>${cs.map((c) => { const [, un, d] = NUTR[c], seu = st.dp[n]?.[c], s_ = desvio(D, st.dp, f, c);
+    return `<tr data-c="${c}"><th scope="row">${N(c)}<small>${un}</small></th><td class="n">${f[c] == null ? diz('sem dado', 'no data', 'sin dato') : fmt(f[c], f[c] ? d + (f[c] < 1 ? 1 : 0) : 0)}</td><td>${f[c] > 0 ? `<input inputmode="decimal" autocomplete="off" aria-label="${dps}, ${N(c)}" value="${campo(+s_.toPrecision(3))}"${seu == null ? '' : ' class="ed"'}>` : ''}</td><td>${f[c] > 0 ? fonteDp(n, c, O, s_ / f[c]) : ''}</td></tr>`; }).join('')}</tbody></table>`;
+}
+const fonteDp = (n, c, O, cv) => `${st.dp[n]?.[c] != null ? diz('Informado', 'Entered', 'Informado') : O[D.get(n)?.[c]?.[1] ?? 'g']}<small>CV ${fmt(100 * cv, 0)}%</small>`;
+$('#d-dp').addEventListener('toggle', () => { if ($('#d-dp').open) desvios().then(mostrarDesvios, (err) => console.error(err)); });
+$('#dp-ali').addEventListener('change', mostrarDesvios);
+$('#dp').addEventListener('input', (e) => {
+  const c = e.target.closest('[data-c]').dataset.c, n = +$('#dp-ali').value, v = ler(e.target.value), alto = v > F.get(n)[c], ruim = alto || Number.isNaN(v) || v < 0;
+  e.target.classList.toggle('ruim', ruim); e.target.setAttribute('aria-invalid', ruim); $('#e-dp').textContent = alto ? diz('O desvio padrão precisa ser menor que a média.', 'The standard deviation must be smaller than the mean.', 'La desviación estándar debe ser menor que la media.') : ''; if (ruim) return;
+  if (v == null) { delete st.dp[n]?.[c]; if (st.dp[n] && !Object.keys(st.dp[n]).length) delete st.dp[n]; } else (st.dp[n] ??= {})[c] = v;
+  calcular(300);
+});
+$('#dp').addEventListener('focusout', (e) => { if (!$('#dp').contains(e.relatedTarget)) setTimeout(() => { $('#e-dp').textContent = ''; mostrarDesvios(); }); });
+
 // ---------- objetivo e qualidade ----------
 const minimo = (r) => Math.ceil(r.piso * 100 - 1e-6) / 100; // em centavos, para cima: o valor mostrado sempre basta
 const pontos = (v) => fmt(Math.floor(v + .02)); // arredonda para baixo: 100 só quando todos os componentes estão completos
