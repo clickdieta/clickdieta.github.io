@@ -33,6 +33,13 @@ export function preco(n, precos, F) {
   return { v: Math.round((q.kg / (1 - perda / 100)) * usa * 100) / 100, k: l[i], q, perda, usa };
 }
 
+// Quanto comprar para ter 1 kg do alimento como ele aparece na lista: o cru, com casca e osso. null: sem dado para converter.
+export function compra(n, F) {
+  if (!X[n]) return null;
+  const [, perdas = 0, cru, base] = X[n], f = F.get(n), c = cru && F.get(cru), usa = c ? (base === 'p' ? f.prot / c.prot : seco(f) / seco(c)) : 1;
+  return usa / (1 - [].concat(perdas)[0] / 100);
+}
+
 const URL_DADOS = new URL('../dados/mercado.json', import.meta.url);
 let dados;
 export async function carregar() { // só quando a janela é aberta

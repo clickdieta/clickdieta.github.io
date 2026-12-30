@@ -1,8 +1,9 @@
 import loadHighs from '../vendor/highs.mjs';
-import { NUTR, GRUPOS, lerAlimentos, resolver, semDado, porGrama } from '../engine/dieta.js';
+import { NUTR, GRUPOS, lerAlimentos, resolver, semDado } from '../engine/dieta.js';
+import { montar as montarItens, parecidos, MAXIMO } from '../engine/problema.js';
 import { dri, rda89, RDA89 } from '../engine/exigencias.js';
 import { PLANILHA, INICIAL } from '../engine/exemplos.js';
-import { nota, maisSaudavel, juntar, oms, GRUPO, MENOS, MAXPADRAO } from '../engine/iqd.js';
+import { nota, maisSaudavel, juntar, oms, GRUPO, MENOS } from '../engine/iqd.js';
 import { ULTRA, partes } from '../engine/classes.js';
 import { RISCO, FAIXA_P, lerDesvios, preparar, desvio, chance } from '../engine/zscore.js';
 import { PRATO, setor, montar, girar } from './prato.js';
@@ -17,23 +18,30 @@ const N = (c) => rotulo(c, NUTR[c][0]), Q = (c) => rotulo(GRUPO[c] ? c : 'q_' + 
 
 const PADRAO = { sexo: 'm', idade: 35, peso: 70, altura: 178, atividade: 1, fase: '', semanas: 28, imc: 1, meses: 0 };
 const FAIXAS = { idade: [1, 110], peso: [5, 250], altura: [50, 230], semanas: [1, 42] };
+const FAMILIA = 12; // pessoas, no máximo
 const doExemplo = (l) => l.map(([n, preco, min, max]) => ({ n, preco, min, max }));
-let st, F, highs, ultimo; // st: {ref 'dri'|'89', cat, p, itens, ed (limites alterados), pessoas, dias, modo, teto (R$ por dia), risco {modo, p}, dp (desvios informados)}
-const novo = () => ({ ref: 'dri', cat: 6, p: { ...PADRAO }, itens: doExemplo(INICIAL), ed: {}, pessoas: 1, dias: 7, modo: 'barata', teto: null, risco: { ...RISCO }, dp: {} });
+let st, F, highs, ultimo; // st: {ref 'dri'|'89', cat, p, itens, ed (limites alterados), pessoas, dias, modo, teto (R$ por dia), risco {modo, p}, dp (desvios informados), fix (gramas fixados), fam (as pessoas da família), eu (qual delas está na tela), refe (a divisão nas refeições)}
+const novo = () => ({ ref: 'dri', cat: 6, p: { ...PADRAO }, itens: doExemplo(INICIAL), ed: {}, pessoas: 1, dias: 7, modo: 'barata', teto: null, risco: { ...RISCO }, dp: {}, fix: {}, fam: [], eu: 0, refe: {} });
 
 // ---------- guardar, ler e compartilhar ----------
 function validar(o) { // dados do link ou do navegador: só passa o que é número, está na faixa e existe na tabela
   const s = novo(), n = (v, a, b, d) => (typeof v === 'number' && v >= a && v <= b ? v : d), lim = (v) => (typeof v === 'number' && v >= 0 && v < 1e7 ? v : null);
   if (!o || typeof o !== 'object') return s;
-  if (o.ref === '89') s.ref = '89';
-  s.cat = n(Math.trunc(o.cat), 0, RDA89.length - 1, 6);
-  const p = o.p ?? {};
-  for (const k in FAIXAS) s.p[k] = n(p[k], ...FAIXAS[k], s.p[k]);
-  s.p.sexo = p.sexo === 'f' ? 'f' : 'm'; s.p.fase = ['g', 'l'].includes(p.fase) ? p.fase : '';
-  for (const [k, m] of [['atividade', 3], ['imc', 3], ['meses', 1]]) s.p[k] = n(Math.trunc(p[k]), 0, m, s.p[k]);
+  const gente = (o, s) => { // os dados de uma pessoa: os da tela e os de cada um da família
+    s.ref = o?.ref === '89' ? '89' : 'dri'; s.cat = n(Math.trunc(o?.cat), 0, RDA89.length - 1, 6); s.p = { ...PADRAO }; s.ed = {}; s.fix = {};
+    const p = o?.p ?? {}; for (const k in FAIXAS) s.p[k] = n(p[k], ...FAIXAS[k], s.p[k]);
+    s.p.sexo = p.sexo === 'f' ? 'f' : 'm'; s.p.fase = ['g', 'l'].includes(p.fase) ? p.fase : '';
+    for (const [k, m] of [['atividade', 3], ['imc', 3], ['meses', 1]]) s.p[k] = n(Math.trunc(p[k]), 0, m, s.p[k]);
+    for (const c in o?.ed ?? {}) if (Object.hasOwn(NUTR, c) && Array.isArray(o.ed[c])) s.ed[c] = [lim(o.ed[c][0]), lim(o.ed[c][1])];
+    for (const k in o?.fix ?? {}) if (F.has(+k) && lim(o.fix[k]) != null) s.fix[+k] = o.fix[k];
+    return s;
+  };
+  gente(o, s);
   const vistos = new Set();
-  if (Array.isArray(o.itens)) s.itens = o.itens.filter((x) => x && F.has(x.n) && !vistos.has(x.n) && vistos.add(x.n)).map((x) => ({ n: x.n, preco: lim(x.preco), min: lim(x.min), max: lim(x.max) }));
-  for (const c in o.ed ?? {}) if (Object.hasOwn(NUTR, c) && Array.isArray(o.ed[c])) s.ed[c] = [lim(o.ed[c][0]), lim(o.ed[c][1])];
+  if (Array.isArray(o.itens)) s.itens = o.itens.filter((x) => x && F.has(x.n) && !vistos.has(x.n) && vistos.add(x.n)).map((x) => ({ n: x.n, preco: lim(x.preco), min: lim(x.min), max: lim(x.max), ...(x.fora === true && { fora: true }) }));
+  if (Array.isArray(o.fam)) s.fam = o.fam.slice(0, FAMILIA).map((m) => ({ nome: String(m?.nome ?? '').slice(0, 40), ...gente(m, {}) }));
+  s.eu = n(Math.trunc(o.eu), 0, Math.max(0, s.fam.length - 1), 0);
+  for (const k in o.refe ?? {}) { const v = o.refe[k]; if (F.has(+k) && Array.isArray(v) && v.length === 4 && v.every((q) => typeof q === 'number' && q >= 0 && q <= 1) && Math.abs(v.reduce((a, b) => a + b, 0) - 1) < 1e-6) s.refe[+k] = v; }
   s.pessoas = n(Math.trunc(o.pessoas), 1, 100000, 1); s.dias = n(Math.trunc(o.dias), 1, 3650, 7);
   if (['saude', 'teto'].includes(o.modo)) s.modo = o.modo;
   s.teto = n(o.teto, .01, 1e5, null); if (s.modo === 'teto' && s.teto == null) s.modo = 'saude';
@@ -41,7 +49,21 @@ function validar(o) { // dados do link ou do navegador: só passa o que é núme
   for (const k in o.dp ?? {}) if (F.has(+k)) for (const c in o.dp[k] ?? {}) if (Object.hasOwn(NUTR, c) && lim(o.dp[k][c]) != null) (s.dp[+k] ??= {})[c] = o.dp[k][c];
   return s;
 }
-const guardar = () => { try { localStorage.setItem('clickdieta', JSON.stringify(st)); } catch { /* sem armazenamento: segue sem guardar */ } };
+// Desfazer e refazer: cada estado guardado vira um passo. O que muda em menos de meio segundo (quem digita) é um passo só.
+const volta = [], ida = []; let salvo = null, tSalvo = 0;
+function guardar() {
+  if (st.fam.length) { const { ref, cat, p, ed, fix } = st; st.fam[st.eu] = { nome: st.fam[st.eu].nome, ref, cat, p: { ...p }, ed: { ...ed }, fix: { ...fix } }; } // a pessoa da tela é uma da família
+  const s = JSON.stringify(st), t = Date.now();
+  if (salvo != null && s !== salvo) { if (t - tSalvo > 500 || !volta.length) { volta.push(salvo); if (volta.length > 80) volta.shift(); } ida.length = 0; tSalvo = t; }
+  salvo = s; $('#desfazer').disabled = !volta.length; $('#refazer').disabled = !ida.length;
+  try { localStorage.setItem('clickdieta', s); } catch { /* sem armazenamento: segue sem guardar */ }
+}
+function andar(de, para) { if (!de.length) return; para.push(salvo); st = validar(JSON.parse(de.pop())); salvo = JSON.stringify(st); tSalvo = 0; $('#aviso').classList.remove('on'); tudo(); }
+$('#desfazer').onclick = () => andar(volta, ida); $('#refazer').onclick = () => andar(ida, volta);
+addEventListener('keydown', (e) => { // Ctrl+Z e Ctrl+Shift+Z; dentro de um campo, quem desfaz é o próprio campo
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || !/^[zy]$/i.test(e.key) || !F || e.target.closest?.('input, textarea, dialog')) return;
+  e.preventDefault(); if (e.shiftKey || /y/i.test(e.key)) andar(ida, volta); else andar(volta, ida);
+});
 function abrir() {
   try { if (location.hash.startsWith('#d=')) { const s = validar(JSON.parse(decodeURIComponent(location.hash.slice(3)))); history.replaceState(null, '', location.pathname + location.search); return s; } } catch { avisar(diz('O link está incompleto. O site abriu com a dieta inicial.', 'The link is incomplete. The site opened with the starting diet.', 'El enlace está incompleto. El sitio se abrió con la dieta inicial.')); }
   try { return validar(JSON.parse(localStorage.getItem('clickdieta'))); } catch { return novo(); }
@@ -59,18 +81,20 @@ const sel = (k, t, ops, v) => `<label class="larga">${t}<select data-k="${k}">${
 const inp = (k, t, un) => `<label>${t}<span class="caixa"><input data-k="${k}" inputmode="decimal" autocomplete="off" value="${campo(st.p[k])}"><span>${un}</span></span></label>`;
 function desenharPessoa() {
   const p = st.p, fem = p.sexo === 'f' && st.ref === 'dri';
-  $('#pessoa').innerHTML = `<h2>${diz('Para quem', 'For whom', 'Para quién')}</h2>${seg(['ref', diz('Exigências', 'Requirements', 'Requerimientos')], [['dri', diz('DRI atuais', 'Current DRI', 'DRI actuales')], ['89', diz('RDA de 1989', '1989 RDA', 'RDA de 1989')]], st.ref)}` + (st.ref === '89'
+  $('#pessoa').innerHTML = `<h2>${diz('Para quem', 'For whom', 'Para quién')}${st.fam.length ? `: ${h(chamar(st.eu))}` : ''}</h2>${seg(['ref', diz('Exigências', 'Requirements', 'Requerimientos')], [['dri', diz('DRI atuais', 'Current DRI', 'DRI actuales')], ['89', diz('RDA de 1989', '1989 RDA', 'RDA de 1989')]], st.ref)}` + (st.ref === '89'
     ? `<div class="campos">${sel('cat', diz('Categoria', 'Category', 'Categoría'), RDA89.map((r, i) => categoria(i, r[0])), st.cat)}</div><p class="nota">${diz('Exigências da planilha original. As DRI são as que valem hoje.', 'Requirements of the original workbook. The DRI are the ones in force today.', 'Requerimientos de la planilla original. Las DRI son las vigentes hoy.')}</p>`
     : `<div class="campos">${seg(['sexo', diz('Sexo', 'Sex', 'Sexo')], [['m', diz('Homem', 'Male', 'Hombre')], ['f', diz('Mulher', 'Female', 'Mujer')]], p.sexo)}${inp('idade', diz('Idade', 'Age', 'Edad'), diz('anos', 'years', 'años'))}${inp('peso', diz('Peso', 'Weight', 'Peso'), 'kg')}${inp('altura', diz('Altura', 'Height', 'Altura'), 'cm')}${sel('atividade', diz('Atividade física', 'Physical activity', 'Actividad física'), diz(['Inativo', 'Pouco ativo', 'Ativo', 'Muito ativo'], ['Inactive', 'Low active', 'Active', 'Very active'], ['Inactivo', 'Poco activo', 'Activo', 'Muy activo']), p.atividade)}` +
       (fem && p.idade >= 14 && p.idade <= 50 ? `<label class="larga">${diz('Gestação e amamentação', 'Pregnancy and breastfeeding', 'Embarazo y lactancia')}<select data-k="fase"><option value="">${diz('Não se aplica', 'Not applicable', 'No se aplica')}</option><option value="g"${p.fase === 'g' ? ' selected' : ''}>${diz('Gestante', 'Pregnant', 'Embarazada')}</option><option value="l"${p.fase === 'l' ? ' selected' : ''}>${diz('Amamentando', 'Breastfeeding', 'Amamantando')}</option></select></label>` +
         (p.fase === 'g' ? inp('semanas', diz('Gestação', 'Pregnancy', 'Embarazo'), diz('sem.', 'wk', 'sem.')) + sel('imc', diz('Peso antes de engravidar', 'Weight before pregnancy', 'Peso antes del embarazo'), diz(['Baixo', 'Adequado', 'Sobrepeso', 'Obesidade'], ['Underweight', 'Normal', 'Overweight', 'Obesity'], ['Bajo', 'Adecuado', 'Sobrepeso', 'Obesidad']), p.imc) : p.fase === 'l' ? sel('meses', diz('Idade do bebê', 'Age of the baby', 'Edad del bebé'), diz(['Até 6 meses', '7 a 12 meses'], ['Up to 6 months', '7 to 12 months'], ['Hasta 6 meses', '7 a 12 meses']), p.meses) : '') : '') + '</div><p class="erro" id="e-pessoa" role="alert"></p>');
 }
-const pessoa = () => ({ ...st.p, fase: st.p.sexo === 'f' && st.p.idade >= 14 && st.p.idade <= 50 ? st.p.fase : '' });
-const referencia = () => (st.ref === '89' ? rda89(st.cat) : dri(pessoa()));
-const limites = () => { const L = referencia(); for (const c in st.ed) L[c] = st.ed[c]; return L; };
-const quem = () => {
-  if (st.ref === '89') { const c = categoria(st.cat, RDA89[st.cat][0]).replace(/ \(.*/, ''); return diz(`uma pessoa da categoria “${c}”`, `a person in the category “${c}”`, `una persona de la categoría “${c}”`); }
-  const p = pessoa(), i = campo(p.idade), n = `${i} ${p.idade === 1 ? diz('ano', '', 'año') : diz('anos', '', 'años')}`, m = p.sexo === 'm';
+const chamar = (i) => st.fam[i].nome.trim() || diz(`Pessoa ${i + 1}`, `Person ${i + 1}`, `Persona ${i + 1}`);
+// m: a pessoa da tela (st) ou uma da família
+const pessoa = (m = st) => ({ ...m.p, fase: m.p.sexo === 'f' && m.p.idade >= 14 && m.p.idade <= 50 ? m.p.fase : '' });
+const referencia = (m = st) => (m.ref === '89' ? rda89(m.cat) : dri(pessoa(m)));
+const limites = (m = st) => { const L = referencia(m); for (const c in m.ed) L[c] = m.ed[c]; return L; };
+const quem = (a = st) => {
+  if (a.ref === '89') { const c = categoria(a.cat, RDA89[a.cat][0]).replace(/ \(.*/, ''); return diz(`uma pessoa da categoria “${c}”`, `a person in the category “${c}”`, `una persona de la categoría “${c}”`); }
+  const p = pessoa(a), i = campo(p.idade), n = `${i} ${p.idade === 1 ? diz('ano', '', 'año') : diz('anos', '', 'años')}`, m = p.sexo === 'm';
   if (en()) { const k = `${/^(8|11(\.|$)|18(\.|$))/.test(i) ? 'an' : 'a'} ${i}-year-old`; return p.fase === 'g' ? `${k} pregnant woman` : p.fase === 'l' ? `${k} breastfeeding woman` : p.idade < 19 ? `${k} ${m ? 'boy' : 'girl'}` : `${k} ${m ? 'man' : 'woman'}`; }
   if (lang() === 'es') return p.fase === 'g' ? `una embarazada de ${n}` : p.fase === 'l' ? `una mujer de ${n} que amamanta` : p.idade < 12 ? `${m ? 'un niño' : 'una niña'} de ${n}` : p.idade < 19 ? `${m ? 'un' : 'una'} adolescente de ${n}` : `${m ? 'un hombre' : 'una mujer'} de ${n}`;
   return p.fase === 'g' ? `uma gestante de ${n}` : p.fase === 'l' ? `uma mulher de ${n} que amamenta` : p.idade < 12 ? `${m ? 'um menino' : 'uma menina'} de ${n}` : p.idade < 19 ? `${m ? 'um' : 'uma'} adolescente de ${n}` : `${m ? 'um homem' : 'uma mulher'} de ${n}`;
@@ -103,7 +127,7 @@ function desenharAlimentos() {
   const ordem = PRATO.map(() => []); st.itens.forEach((it) => ordem[setor(F.get(it.n))].push(it));
   $('#t-ali tbody').innerHTML = ordem.map((l, i) => (l.length ? `<tr class="grupo"><th scope="colgroup" colspan="4">${fatia(i)}</th><td class="n" data-g="${i}"></td><td colspan="2"></td></tr>` : '') + l.map((it) => {
     const f = F.get(it.n), sem = ['kcal', 'prot', 'lip'].filter((c) => f[c] == null);
-    return `<tr data-r="${it.n}"><th scope="row">${h(nome(f))}<small data-info></small>${sem.length ? `<small class="alerta">${((l) => diz(`A TACO não informa ${l}: conta como zero.`, `TACO does not report ${l}: counted as zero.`, `La TACO no informa ${l}: cuenta como cero.`))(lista(sem.map((c) => minuscula(N(c)))))}</small>` : ''}${f.usda ? `<small>${diz('Energia, proteína, lipídeos e carboidrato: USDA.', 'Energy, protein, fat and carbohydrate: USDA.', 'Energía, proteína, lípidos y carbohidrato: USDA.')}</small>` : ''}</th>${cel(it.n, 'preco', it.preco, diz('Preço, R$/kg', 'Price, R$/kg', 'Precio, R$/kg'))}${cel(it.n, 'min', it.min, diz('Mínimo, g/dia', 'Minimum, g/day', 'Mínimo, g/día'))}${cel(it.n, 'max', it.max, diz('Máximo, g/dia', 'Maximum, g/day', 'Máximo, g/día'))}<td class="n q" data-l="${diz('Na dieta, g/dia', 'In the diet, g/day', 'En la dieta, g/día')}"></td><td class="n c" data-l="${diz('Custo, R$/dia', 'Cost, R$/day', 'Costo, R$/día')}"></td><td class="tira"><button type="button" data-tira="${it.n}" aria-label="${diz('Retirar', 'Remove', 'Retirar')} ${h(nome(f))}"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></td></tr>`;
+    return `<tr data-r="${it.n}"><th scope="row">${h(nome(f))}<small data-info></small>${sem.length ? `<small class="alerta">${((l) => diz(`A TACO não informa ${l}: conta como zero.`, `TACO does not report ${l}: counted as zero.`, `La TACO no informa ${l}: cuenta como cero.`))(lista(sem.map((c) => minuscula(N(c)))))}</small>` : ''}${f.usda ? `<small>${diz('Energia, proteína, lipídeos e carboidrato: USDA.', 'Energy, protein, fat and carbohydrate: USDA.', 'Energía, proteína, lípidos y carbohidrato: USDA.')}</small>` : ''}</th>${cel(it.n, 'preco', it.preco, diz('Preço, R$/kg', 'Price, R$/kg', 'Precio, R$/kg'))}${cel(it.n, 'min', it.min, diz('Mínimo, g/dia', 'Minimum, g/day', 'Mínimo, g/día'))}${cel(it.n, 'max', it.max, diz('Máximo, g/dia', 'Maximum, g/day', 'Máximo, g/día'))}<td class="n q" data-l="${diz('Na dieta, g/dia', 'In the diet, g/day', 'En la dieta, g/día')}"></td><td class="n c" data-l="${diz('Custo, R$/dia', 'Cost, R$/day', 'Costo, R$/día')}"></td><td class="tira"><button type="button" data-mais="${it.n}" aria-haspopup="dialog" aria-label="${diz('Opções de', 'Options for', 'Opciones de')} ${h(nome(f))}"><svg viewBox="0 0 12 12" aria-hidden="true"><path class="pt" d="M6 2h0M6 6h0M6 10h0"/></svg></button><button type="button" data-tira="${it.n}" aria-label="${diz('Retirar', 'Remove', 'Retirar')} ${h(nome(f))}"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></td></tr>`;
   }).join('')).join('') || `<tr><td colspan="7" class="vazio">${diz('Nenhum alimento na lista. Use “Adicionar alimento” para começar.', 'No food in the list. Use “Add food” to start.', 'Ningún alimento en la lista. Use “Agregar alimento” para comenzar.')}</td></tr>`;
 }
 $('#t-ali').addEventListener('input', (e) => {
@@ -113,11 +137,63 @@ $('#t-ali').addEventListener('input', (e) => {
 });
 $('#t-ali').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tira]'); if (!b) return;
-  const i = $$('[data-tira]').indexOf(b); st.itens = st.itens.filter((x) => x.n !== +b.dataset.tira);
+  const i = $$('[data-tira]').indexOf(b); st.itens = st.itens.filter((x) => x.n !== +b.dataset.tira); delete st.fix[b.dataset.tira];
   desenharAlimentos(); ($$('[data-tira]')[i] ?? $$('[data-tira]').at(-1) ?? $('#add')).focus(); calcular();
 });
-$('#ex-planilha').onclick = () => { st = { ...st, modo: 'barata', ref: '89', cat: 6, itens: doExemplo(PLANILHA), ed: {} }; tudo(); avisar(diz('Exemplo da planilha: homem de 25 a 50 anos, com os preços de 2014.', 'Workbook example: man, 25 to 50 years, with the prices of 2014.', 'Ejemplo de la planilla: hombre de 25 a 50 años, con los precios de 2014.')); };
-$('#ex-inicial').onclick = () => { st = { ...st, ref: 'dri', itens: doExemplo(INICIAL), ed: {} }; tudo(); };
+$('#ex-planilha').onclick = () => { st = { ...st, modo: 'barata', ref: '89', cat: 6, itens: doExemplo(PLANILHA), ed: {}, fix: {} }; tudo(); avisar(diz('Exemplo da planilha: homem de 25 a 50 anos, com os preços de 2014.', 'Workbook example: man, 25 to 50 years, with the prices of 2014.', 'Ejemplo de la planilla: hombre de 25 a 50 años, con los precios de 2014.')); };
+$('#ex-inicial').onclick = () => { st = { ...st, ref: 'dri', itens: doExemplo(INICIAL), ed: {}, fix: {} }; tudo(); };
+
+// ---------- ajustes rápidos: o menu de cada alimento ----------
+const menu = $('#menu'); let doMenu;
+$('#t-ali').addEventListener('click', (e) => {
+  const s = e.target.closest('[data-solta]'), b = e.target.closest('[data-mais]');
+  if (s) { ajustar(s.dataset.solta, +s.dataset.n); $(`[data-mais="${s.dataset.n}"]`)?.focus(); return; }
+  if (!b || !F) return; const n = doMenu = +b.dataset.mais, it = st.itens.find((x) => x.n === n), i = ultimo?.usar.findIndex((u) => u.f.n === n) ?? -1, g = i < 0 ? null : Math.round((ultimo.r.x[i] ?? 0) * 10) / 10;
+  const op = (k, t) => `<button type="button" data-op="${k}">${t}</button>`;
+  menu.setAttribute('aria-label', b.getAttribute('aria-label'));
+  menu.innerHTML = (st.fix[n] != null ? op('soltar', diz('Soltar a quantidade', 'Release the amount', 'Liberar la cantidad')) : g != null && !it.fora ? op('fixar', diz(`Fixar em ${fmt(g, g % 1 ? 1 : 0)} g por dia`, `Lock at ${fmt(g, g % 1 ? 1 : 0)} g per day`, `Fijar en ${fmt(g, g % 1 ? 1 : 0)} g por día`)) : '') +
+    (it.fora ? op('incluir', diz('Incluir no cálculo', 'Include in the calculation', 'Incluir en el cálculo')) : op('fora', diz('Deixar fora do cálculo', 'Leave out of the calculation', 'Dejar fuera del cálculo'))) +
+    op('trocar', diz('Trocar por um parecido', 'Replace with a similar food', 'Cambiar por uno parecido')) + op('curva', diz('Ver a curva de preço', 'See the price curve', 'Ver la curva de precio'));
+  menu.showPopover(); const q = b.getBoundingClientRect(), m = menu.getBoundingClientRect(); // embaixo do botão ou, sem espaço, em cima
+  menu.style.left = `${Math.max(8, Math.min(q.right - m.width, innerWidth - m.width - 8))}px`; menu.style.top = `${q.bottom + m.height + 12 > innerHeight ? Math.max(8, q.top - m.height - 4) : q.bottom + 4}px`; $('button', menu).focus();
+});
+menu.addEventListener('keydown', (e) => { const l = $$('button', menu), d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (d) { e.preventDefault(); l[(l.indexOf(document.activeElement) + d + l.length) % l.length].focus(); } });
+addEventListener('scroll', () => { if (menu.matches(':popover-open')) menu.hidePopover(); }, { passive: true });
+menu.addEventListener('click', (e) => { const b = e.target.closest('[data-op]'); if (!b) return; menu.hidePopover(); ajustar(b.dataset.op, doMenu); if (!['trocar', 'curva'].includes(b.dataset.op)) $(`[data-mais="${doMenu}"]`)?.focus(); });
+function ajustar(op, n) {
+  const it = st.itens.find((x) => x.n === n); if (!it) return;
+  if (op === 'fixar') { const i = ultimo.usar.findIndex((u) => u.f.n === n); st.fix[n] = Math.round(ultimo.r.x[i] * 10) / 10; }
+  else if (op === 'soltar') delete st.fix[n];
+  else if (op === 'fora') { it.fora = true; delete st.fix[n]; } else if (op === 'incluir') delete it.fora;
+  else if (op === 'trocar') { abrirTroca(n); return; } else if (op === 'curva') { ferramentas?.curvaDe(n); return; }
+  calcular();
+}
+$('#soltar').onclick = () => soltarTudo();
+function soltarTudo() { st.fix = {}; calcular(); $('#arredondar').focus({ preventScroll: true }); }
+const troca = $('#troca'); let doTroca;
+function abrirTroca(n) {
+  doTroca = n; const a = F.get(n), v = (f) => `${fmt(f.kcal)} kcal, ${fmt(f.prot ?? 0, 1)} g ${diz('de proteína', 'of protein', 'de proteína')}`, l = parecidos(F, n, (f) => st.itens.some((x) => x.n === f.n) || (modo() !== 'barata' && ULTRA.has(f.n)));
+  $('#tr-n').textContent = diz(`Alimentos do mesmo grupo, do mais parecido ao menos parecido com “${nome(a)}” (${v(a)}). Valores por 100 g. O preço e os limites são mantidos: depois da troca, confira o preço.`, `Foods of the same group, from the most to the least similar to “${nome(a)}” (${v(a)}). Values per 100 g. The price and the limits are kept: after the change, check the price.`, `Alimentos del mismo grupo, del más parecido al menos parecido a “${nome(a)}” (${v(a)}). Valores por 100 g. El precio y los límites se mantienen: después del cambio, revise el precio.`);
+  $('#tr-lista').innerHTML = l.map((f) => `<li><button type="button" data-n="${f.n}"><span>${h(nome(f))}</span><small>${v(f)}</small><b>${diz('Trocar', 'Replace', 'Cambiar')}</b></button></li>`).join('') || `<li class="nota">${diz('Não há outro alimento deste grupo na tabela.', 'There is no other food of this group in the table.', 'No hay otro alimento de este grupo en la tabla.')}</li>`;
+  $('#tr-lista').scrollTop = 0; troca.showModal();
+}
+$('#tr-fechar').onclick = () => troca.close(); troca.addEventListener('click', (e) => { if (e.target === troca) troca.close(); });
+$('#tr-lista').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-n]'); if (!b) return; const n = +b.dataset.n, de = nome(F.get(doTroca)); troca.close();
+  st.itens = st.itens.map((x) => { if (x.n !== doTroca) return x; const { fora, ...y } = x; return { ...y, n }; }); delete st.fix[doTroca]; desenharAlimentos(); calcular();
+  const i = $(`input[data-n="${n}"][data-k="preco"]`); i.scrollIntoView({ block: 'center' }); i.focus(); i.select(); avisar(diz(`“${de}” foi trocado. Confira o preço do novo alimento.`, `“${de}” was replaced. Check the price of the new food.`, `“${de}” fue cambiado. Revise el precio del nuevo alimento.`));
+});
+$('#arredondar').onclick = async (e) => {
+  const b = e.currentTarget; if (!ultimo || !ferramentas || b.ariaBusy === 'true') return;
+  if (!ultimo.r.ok || ultimo.r.caro) { avisar(diz('Para arredondar, a dieta precisa atender a todos os limites.', 'To round the amounts, the diet must meet all the limits.', 'Para redondear, la dieta debe cumplir todos los límites.')); return; }
+  b.ariaBusy = 'true'; const s = JSON.stringify(st);
+  try {
+    const r = await ferramentas.arredondar(); if (JSON.stringify(st) !== s) return;
+    if (!r) { avisar(diz('Não há porções práticas que atendam a todos os limites. Aumente o máximo de algum alimento e tente de novo.', 'No practical portions meet all the limits. Raise the maximum of a food and try again.', 'No hay porciones prácticas que cumplan todos los límites. Aumente el máximo de algún alimento e inténtelo de nuevo.')); return; }
+    st.fix = Object.fromEntries(Object.entries(r.fix).map(([n, g]) => [+n, g])); calcular();
+    const a = reais(r.antes.custo), d = reais(r.depois.custo); avisar(diz(`Quantidades arredondadas e fixadas. Custo por dia: de ${a} para ${d}.`, `Amounts rounded and locked. Cost per day: from ${a} to ${d}.`, `Cantidades redondeadas y fijadas. Costo por día: de ${a} a ${d}.`), () => $('#desfazer').click());
+  } catch (err) { console.error(err); avisar(diz('Não foi possível arredondar. Tente novamente.', 'The amounts could not be rounded. Try again.', 'No fue posible redondear. Inténtelo de nuevo.')); } finally { b.ariaBusy = null; }
+};
 
 // ---------- nutrientes ----------
 const abertos = [true, true, true, false, false];
@@ -155,9 +231,9 @@ async function ligar(inteiro) {
   } catch (err) { console.warn(err); }
   highs = await loadHighs({ locateFile: () => new URL('../vendor/highs.wasm', import.meta.url).href });
 }
-const max = (it) => it.max ?? 1000; // sem máximo informado: 1.000 g, como na planilha
+const max = (it) => it.max ?? MAXIMO;
 const IDADE89 = [2, 5, 8]; // as categorias de criança da RDA de 1989; as demais já estão na faixa da OMS para maiores de 10 anos
-const idade = () => (st.ref === '89' ? IDADE89[st.cat] ?? 30 : st.p.idade);
+const idade = (m = st) => (m.ref === '89' ? IDADE89[m.cat] ?? 30 : m.p.idade);
 const modo = () => (idade() < 2 ? 'barata' : st.modo); // o índice e os limites da OMS não valem antes dos 2 anos
 let D, vez = 0; // D: os desvios padrão, baixados só quando usados
 const desvios = async () => (D ??= lerDesvios(await import('../engine/desvios.js')));
@@ -170,8 +246,7 @@ async function rodar() {
   $$('#t-ali tr[data-r]').forEach((r) => r.classList.toggle('trocado', trocado.some((x) => x.n === +r.dataset.r)));
   $$('#t-nut tr[data-c]').forEach((r) => r.classList.toggle('trocado', trocadoN.includes(r.dataset.c)));
   if (trocado.length || trocadoN.length) { const q = lista([...trocado.map((x) => nome(F.get(x.n))), ...trocadoN.map(N)]); responder(diz('Há um limite invertido', 'One limit is reversed', 'Hay un límite invertido'), diz(`O mínimo está maior que o máximo em: ${q}. Corrija para refazer o cálculo.`, `The minimum is higher than the maximum in: ${q}. Correct it to run the calculation again.`, `El mínimo es mayor que el máximo en: ${q}. Corríjalo para rehacer el cálculo.`)); return; }
-  const usar = st.itens.filter((it) => it.preco != null).map((it) => ({ f: F.get(it.n), preco: it.preco, min: it.min ?? 0, max: max(it) }));
-  const usarS = usar.map((u) => (st.itens.find((x) => x.n === u.f.n).max == null ? { ...u, max: Math.max(MAXPADRAO, u.min) } : u)), LS = juntar(L, idade()), m = modo(), comRisco = (i) => preparar(i, st.risco, D, st.dp);
+  const usar = montarItens(F, st.itens, st.fix), usarS = montarItens(F, st.itens, st.fix, true), LS = juntar(L, idade()), m = modo(), comRisco = (i) => preparar(i, st.risco, D, st.dp);
   const contas = () => {
     const c = { barata: resolver(highs, usar, L, comRisco(usar)) };
     if (idade() >= 2 && usar.length) {
@@ -184,15 +259,15 @@ async function rodar() {
   let c;
   try { c = contas(); } catch { try { await ligar(true); c = contas(); } catch (err) { console.error(err); semResposta(); return; } }
   const saude = m !== 'barata' && !!c[m]; // sem alimentos não há o que comparar
-  ultimo = { r: c[saude ? m : 'barata'], usar: saude ? usarS : usar, L: saude ? LS : L, saude, c, m: saude ? m : 'barata' }; mostrar(); comparar();
+  ultimo = { r: c[saude ? m : 'barata'], usar: saude ? usarS : usar, L: saude ? LS : L, saude, c, m: saude ? m : 'barata' }; mostrar(); comparar(); ferramentas?.atualizar();
 }
 const responder = (t, s, extra = '') => { $('#resposta').innerHTML = `<h1>${t}</h1><p class="sob">${h(s)}</p>${extra}`; };
 const reais = (v) => `R$\u00a0${fmt(v, 2)}`;
 function mostrar() {
-  const { r, usar, L, saude } = ultimo, q100 = nota(usar, r.x, F), pos = new Map(usar.map((u, i) => [u.f.n, i])), semPreco = st.itens.length - usar.length;
+  const { r, usar, L, saude } = ultimo, q100 = nota(usar, r.x, F), pos = new Map(usar.map((u, i) => [u.f.n, i])), semPreco = st.itens.filter((x) => x.preco == null && !x.fora).length, nFix = usar.filter((u) => st.fix[u.f.n] != null).length;
   const usados = r.x.filter((v) => v >= .5).length, T = r.T;
   // resposta
-  const aviso = semPreco ? `<p class="aten">${diz(semPreco === 1 ? '1 alimento está sem preço e ficou fora do cálculo.' : `${semPreco} alimentos estão sem preço e ficaram fora do cálculo.`, semPreco === 1 ? '1 food has no price and was left out of the calculation.' : `${semPreco} foods have no price and were left out of the calculation.`, semPreco === 1 ? '1 alimento está sin precio y quedó fuera del cálculo.' : `${semPreco} alimentos están sin precio y quedaron fuera del cálculo.`)}</p>` : '';
+  const aviso = (semPreco ? `<p class="aten">${diz(semPreco === 1 ? '1 alimento está sem preço e ficou fora do cálculo.' : `${semPreco} alimentos estão sem preço e ficaram fora do cálculo.`, semPreco === 1 ? '1 food has no price and was left out of the calculation.' : `${semPreco} foods have no price and were left out of the calculation.`, semPreco === 1 ? '1 alimento está sin precio y quedó fuera del cálculo.' : `${semPreco} alimentos están sin precio y quedaron fuera del cálculo.`)}</p>` : '') + (nFix ? `<p class="aten">${diz(nFix === 1 ? '1 quantidade está fixada.' : `${nFix} quantidades estão fixadas.`, nFix === 1 ? '1 amount is locked.' : `${nFix} amounts are locked.`, nFix === 1 ? '1 cantidad está fijada.' : `${nFix} cantidades están fijadas.`)} <button type="button" class="link" data-soltar>${nFix === 1 ? diz('Soltar', 'Release', 'Liberar') : diz('Soltar todas', 'Release all', 'Liberar todas')}</button></p>` : '');
   const original = r.ok && st.risco.modo === 'none' && st.ref === '89' && st.cat === 6 && !Object.keys(st.ed).length && JSON.stringify(st.itens) === JSON.stringify(doExemplo(PLANILHA)) ? `<p class="aten">${diz('Na planilha em Excel, este exemplo custa R$ 7,92. A diferença vem do leite desnatado: lá, a energia e a proteína dele contam como zero.', 'In the Excel workbook, this example costs R$ 7.92. The difference comes from the nonfat milk: there, its energy and protein count as zero.', 'En la planilla de Excel, este ejemplo cuesta R$ 7,92. La diferencia viene de la leche descremada: allí, su energía y su proteína cuentan como cero.')}</p>` : '';
   const pc = fmtP(st.risco.p), margem = st.risco.modo === 'none' ? '' : `<p class="aten">${r.ok ? diz(`Com margem de segurança: ${pc}% de probabilidade ou mais de atender ao mínimo de cada nutriente com margem.`, `With a safety margin: a probability of ${pc}% or more of meeting the minimum of each nutrient with a margin.`, `Con margen de seguridad: ${pc}% de probabilidad o más de cumplir el mínimo de cada nutriente con margen.`) : diz(`A margem de segurança a ${pc}% de probabilidade aumenta o teor necessário. Uma probabilidade menor pode tornar a dieta possível.`, `The safety margin at a probability of ${pc}% raises the content needed. A lower probability may make the diet possible.`, `El margen de seguridad al ${pc}% de probabilidad aumenta el contenido necesario. Una probabilidad menor puede hacer posible la dieta.`)}</p>`;
   const g_ = fmt(T.total), kc = fmt(T.kcal), pr = fmt(T.prot), nt = pontos(q100.total), rs = reais(r.custo);
@@ -212,11 +287,15 @@ function mostrar() {
   girar(g.map((v) => (tot ? v / tot : .2)));
   $('#legenda').innerHTML = PRATO.map(([, foto], i) => `<li><img src="img/${foto}-mini.jpg" alt="" width="36" height="36"><span>${fatia(i)}</span><b>${tot ? fmt((100 * g[i]) / tot) : 0}%</b></li>`).join('');
   $$('#t-ali [data-g]').forEach((td) => { td.textContent = fmt(g[td.dataset.g]); });
+  $('#soltar').hidden = !nFix;
   // alimentos
   $$('#t-ali tr[data-r]').forEach((tr) => {
     const n = +tr.dataset.r, i = pos.get(n), it = st.itens.find((x) => x.n === n), info = $('[data-info]', tr), x = r.x[i] ?? 0, zero = x < .05;
-    tr.classList.toggle('fora', i == null || zero);
+    tr.classList.toggle('fora', i == null || zero); tr.classList.toggle('desligado', !!it.fora); tr.classList.toggle('fixo', st.fix[n] != null && !it.fora);
     $('.q', tr).textContent = i == null ? '' : fmt(x, x > 0 && x < 10 ? 1 : 0); $('.c', tr).textContent = i == null ? '' : fmt((x * it.preco) / 1000, 2);
+    const g = st.fix[n], bt = (k, t) => ` <button type="button" class="link" data-solta="${k}" data-n="${n}">${t}</button>`;
+    if (it.fora) { info.innerHTML = diz('Fora do cálculo.', 'Left out of the calculation.', 'Fuera del cálculo.') + bt('incluir', diz('Incluir', 'Include', 'Incluir')); return; }
+    if (g != null && i != null) { info.innerHTML = diz(`Fixado em ${fmt(g, g % 1 ? 1 : 0)} g.`, `Locked at ${fmt(g, g % 1 ? 1 : 0)} g.`, `Fijado en ${fmt(g, g % 1 ? 1 : 0)} g.`) + bt('soltar', diz('Soltar', 'Release', 'Liberar')); return; }
     info.textContent = i == null ? diz('Informe o preço para entrar no cálculo.', 'Enter the price to include it in the calculation.', 'Indique el precio para entrar en el cálculo.') : !r.ok ? '' : saude && zero && ULTRA.has(n) ? diz('Ultraprocessado: evitado nesta opção.', 'Ultra-processed: avoided in this option.', 'Ultraprocesado: evitado en esta opción.') : zero && r.entra?.[i] != null ? (r.entra[i] > .01 && r.entra[i] < it.preco ? diz(`Entra na dieta se custar até ${reais(r.entra[i])} por kg.`, `Enters the diet at up to ${reais(r.entra[i])} per kg.`, `Entra en la dieta si cuesta hasta ${reais(r.entra[i])} por kg.`) : r.entra[i] <= .01 ? diz('Não entra na dieta, mesmo sem custo.', 'Does not enter the diet, even at no cost.', 'No entra en la dieta, ni siquiera sin costo.') : '') : usar[i].max > 0 && x > usar[i].max - .01 && usar[i].max > (it.min ?? 0) ? diz('No máximo permitido.', 'At the maximum allowed.', 'En el máximo permitido.') : '';
   });
   // nutrientes
@@ -336,14 +415,14 @@ $('#teto').addEventListener('input', (e) => {
   st.teto = v; st.modo = 'teto'; calcular(90);
 });
 $('#teto').addEventListener('blur', () => { if (ultimo) mostrarObjetivo(); });
-$('#resposta').addEventListener('click', (e) => { const b = e.target.closest('[data-teto]'); if (b) { st.teto = +b.dataset.teto; calcular(); $('#resposta').focus(); } });
+$('#resposta').addEventListener('click', (e) => { if (e.target.closest('[data-soltar]')) { soltarTudo(); return; } const b = e.target.closest('[data-teto]'); if (b) { st.teto = +b.dataset.teto; calcular(); $('#resposta').focus(); } });
 function mostrarFicha() {
   const { r, usar } = ultimo, m = st.pessoas * st.dias, l = usar.map((u, i) => ({ u, x: r.x[i] ?? 0 })).filter((q) => q.x >= .05).sort((a, b) => b.x - a.x);
   $('#t-fic caption').textContent = ((p, d) => diz(`Totais para ${p} ${st.pessoas === 1 ? 'pessoa' : 'pessoas'} e ${d} ${st.dias === 1 ? 'dia' : 'dias'}.`, `Totals for ${p} ${st.pessoas === 1 ? 'person' : 'people'} and ${d} ${st.dias === 1 ? 'day' : 'days'}.`, `Totales para ${p} ${st.pessoas === 1 ? 'persona' : 'personas'} y ${d} ${st.dias === 1 ? 'día' : 'días'}.`))(fmt(st.pessoas), fmt(st.dias));
   $('#t-fic tbody').innerHTML = l.map(({ u, x }) => `<tr><th scope="row">${h(nome(u.f))}</th><td class="n">${fmt(x, x < 10 ? 1 : 0)}</td><td class="n">${fmt((x * m) / 1000, 2)}</td><td class="n">${fmt((x * m * u.preco) / 1000, 2)}</td></tr>`).join('');
   $('#t-fic tfoot').innerHTML = l.length ? `<tr><th scope="row">Total${r.ok ? '' : diz(' (não atende a todos os limites)', ' (does not meet all the limits)', ' (no cumple todos los límites)')}</th><td class="n">${fmt(r.T.total)}</td><td class="n">${fmt((r.T.total * m) / 1000, 2)}</td><td class="n">${fmt(r.custo * m, 2)}</td></tr>` : '';
 }
-for (const k of ['pessoas', 'dias']) $('#' + k).addEventListener('input', (e) => { const v = ler(e.target.value), ok = Number.isInteger(v) && v >= 1 && v <= (k === 'dias' ? 3650 : 1e5); e.target.setAttribute('aria-invalid', !ok); if (ok) { st[k] = v; guardar(); if (ultimo) mostrarFicha(); } });
+for (const k of ['pessoas', 'dias']) $('#' + k).addEventListener('input', (e) => { const v = ler(e.target.value), ok = Number.isInteger(v) && v >= 1 && v <= (k === 'dias' ? 3650 : 1e5); e.target.setAttribute('aria-invalid', !ok); if (ok) { st[k] = v; guardar(); if (ultimo) { mostrarFicha(); ferramentas?.atualizar(); } } });
 
 // ---------- busca de alimentos ----------
 const dlg = $('#busca'), limpo = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -366,7 +445,7 @@ dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
 $('#b-lista').addEventListener('click', (e) => {
   const b = e.target.closest('[data-n]'); if (!b) return;
   const n = +b.dataset.n, tem = st.itens.some((x) => x.n === n);
-  if (tem) st.itens = st.itens.filter((x) => x.n !== n); else { st.itens.push({ n, preco: null, min: 0, max: 200 }); primeiroNovo ??= n; }
+  if (tem) { st.itens = st.itens.filter((x) => x.n !== n); delete st.fix[n]; } else { st.itens.push({ n, preco: null, min: 0, max: 200 }); primeiroNovo ??= n; }
   b.setAttribute('aria-pressed', !tem); $('b', b).textContent = tem ? diz('Adicionar', 'Add', 'Agregar') : diz('Na lista', 'In the list', 'En la lista');
   desenharAlimentos(); calcular();
 });
@@ -406,10 +485,16 @@ $$('[data-lang]').forEach((b) => { b.onclick = async () => {
   $('#aviso').classList.remove('on'); trocar(l); tudo();
 }; });
 
-function tudo() { $('#pessoas').value = st.pessoas; $('#dias').value = st.dias; ordens(); $('#acess') && ($('#acess').href = `acessibilidade.html${lang() === 'pt' ? '' : `#${lang()}`}`); desenharPessoa(); desenharAlimentos(); desenharNutrientes(); calcular(); }
+// ---------- curvas, refeições, família e dietas salvas (js/ferramentas.js): chegam depois da primeira dieta ----------
+let ferramentas;
+const problema = (m = st) => ({ itens: st.itens, L: limites(m), idade: idade(m), modo: st.modo, teto: st.teto, risco: st.risco, dp: st.dp, fix: m.fix });
+const abrirEstado = (o, t) => { const antes = salvo; st = validar(o); tudo(); avisar(t, () => { st = validar(JSON.parse(antes)); tudo(); }); scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
+const carregarFerramentas = () => import('./ferramentas.js').then((m) => { ferramentas = m.iniciar({ get st() { return st; }, get ultimo() { return ultimo; }, F, PADRAO, FAMILIA, fmt, reais, h, N, pontos, quem, chamar, pessoa, idade, modo, limites, referencia, problema, guardar, calcular, tudo, avisar, abrirEstado, desenharPessoa, desenharNutrientes }); if (ultimo) ferramentas.atualizar(); }).catch((err) => { console.error(err); $('#ferramentas').hidden = true; $$('#atalhos [data-aba]').forEach((a) => { a.hidden = true; }); });
+
+function tudo() { for (const k of ['#desfazer', '#refazer']) $(k).title = $(k).getAttribute('aria-label'); $('#pessoas').value = st.pessoas; $('#dias').value = st.dias; ordens(); $('#acess') && ($('#acess').href = `acessibilidade.html${lang() === 'pt' ? '' : `#${lang()}`}`); desenharPessoa(); desenharAlimentos(); desenharNutrientes(); calcular(); }
 montar($('#prato'));
 if (LANGS.includes(pedido) && pedido !== 'pt') trocar(pedido);
 try {
   const [json] = await Promise.all([fetch(new URL('../engine/alimentos.json', import.meta.url)).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }), ligar(), carregar(lang()).catch((err) => { console.error(err); trocar('pt'); })]);
-  F = lerAlimentos(json); st = abrir(); tudo();
+  F = lerAlimentos(json); st = abrir(); salvo = null; tudo(); (window.requestIdleCallback ?? setTimeout)(carregarFerramentas);
 } catch (err) { console.error(err); responder(diz('Não foi possível abrir o programa', 'The program could not be opened', 'No fue posible abrir el programa'), diz('Verifique a conexão com a internet e recarregue a página.', 'Check the internet connection and reload the page.', 'Verifique la conexión a internet y recargue la página.')); }

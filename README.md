@@ -14,6 +14,8 @@ Os preços de mercado (`dados/mercado.json`) são lidos toda semana por `tools/m
 
 O cálculo pode ser feito de três formas: pela composição média, com Z-score em cada alimento ou com Z-score na dieta toda (`engine/zscore.js`). A margem vale para os mínimos de proteína, fibra, minerais, vitaminas, ácidos graxos e aminoácidos. Energia, carboidrato, sódio, porcentagens da energia e máximos usam a média. Os desvios padrão (`engine/desvios.js`) são gerados por `tools/desvios.py` com os dados do USDA (SR Legacy e Foundation Foods) e de cinco estudos brasileiros, descritos no próprio programa.
 
+As curvas (`engine/curvas.js`), o arredondamento e a troca de alimentos (`engine/problema.js`) são calculados fora da tela principal, em `js/trabalho.js`. O arredondamento usa números inteiros e, por isso, o `vendor/highs.wasm` inteiro. A curva de custo por idade usa a mediana de peso e altura do IBGE (POF 2008-2009, tabela 2645), em `engine/medianas.js`. A divisão em refeições está em `engine/refeicoes.js`, e as abas Curvas, Refeições do dia, Família e Salvar e comparar, em `js/ferramentas.js`. O Excel é lido e escrito por `js/arquivo.js` e `js/planilha.js`, este último o mesmo do PPO.
+
 Para abrir no computador:
 
     python3 -m http.server 8797 --bind 127.0.0.1
